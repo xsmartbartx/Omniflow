@@ -9,6 +9,7 @@ name: omniflow
 
 services:
   omniflow:
+    mem_limit: 256m
     build: .
     image: ${OMNIFLOW_IMAGE:-omniflow:latest}
     restart: unless-stopped
@@ -39,6 +40,7 @@ services:
   # The product site (site/): static, no state. `docker compose --profile site up -d site` serves plain HTTP on the
   # compose network only (no published port); put a TLS-terminating proxy in front, as for the app.
   site:
+    mem_limit: 256m
     profiles: [site]
     build: ./site
     image: ${OMNIFLOW_SITE_IMAGE:-omniflow-site:latest}
