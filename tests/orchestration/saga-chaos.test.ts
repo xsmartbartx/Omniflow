@@ -44,6 +44,9 @@ interface Outcome {
   effectsOk: boolean;
   finishedStepRerun: boolean;
   redispatches: number;
+  keysOk: boolean;
+  /** For a kill: the in-flight claim was still held when the new orchestrator started, and it finished it. */
+  claimTakenOver: boolean;
   chainOk: boolean;
   problems: string[];
 }
@@ -77,6 +80,7 @@ function scenarios(): Scenario[] {
 
 const label = (k: number) => `s${k}`;
 const undoLabel = (k: number) => `undo-s${k}`;
+const keyOf = (callLabel: string) => `key-${callLabel}`;
 
 function manifest(s: Scenario) {
   const steps: unknown[] = [];
@@ -88,13 +92,13 @@ function manifest(s: Scenario) {
       type: 'capability',
       uses: 'sim-effect@^1',
       with: hangStep ? { label: label(k), hangMs: HANG_MS } : { label: label(k) },
-      idempotencyKey: `key-${label(k)}`,
+      idempotencyKey: keyOf(label(k)),
       retry: fastRetry(3),
       ...(k > 1 ? { dependsOn: [label(k - 1)] } : {}),
       compensate: {
         uses: 'sim-effect@^1',
         with: hangUndo ? { label: undoLabel(k), hangMs: HANG_MS } : { label: undoLabel(k) },
-        idempotencyKey: `key-${undoLabel(k)}`,
+        idempotencyKey: keyOf(undoLabel(k)),
       },
     });
   }
@@ -134,31 +138,45 @@ async function play(s: Scenario): Promise<Outcome> {
     engines.push(e);
     e.publish(manifest(s));
     let finished: { status: string; id: string };
+    const problems: string[] = [];
+    let claimTakenOver = false;
+    const inFlight =
+      s.crash.phase === 'step' ? label(s.crash.at) : s.crash.phase === 'compensation' ? undoLabel(s.crash.at) : null;
     if (s.crash.phase === 'none') {
       finished = await e.run('wf');
     } else {
       const run = await e.run('wf', {}, { wait: false });
-      const at = label(s.crash.at);
       const first = e;
-      await until(() =>
-        s.crash.phase === 'step'
-          ? first.step(run.id, at)?.status === 'running'
-          : first.step(run.id, at)?.compensationStatus === 'running',
-      );
-      await e.orch.stop(); // kill -9: nothing more is persisted by this process
+      // Wait until the adapter is running the call, so its idempotency claim is held.
+      await until(() => first.world.calls.includes(inFlight!));
+      // A hard kill: the dying process gets no chance to clean up. Orchestrator.stop() would release
+      // the unfinished idempotency claim as the aborted call unwinds, so that release is suppressed,
+      // and the test checks that the dying process wrote nothing else.
+      const store = first.state.idempotency;
+      const release = store.release;
+      const eventsBefore = first.events(run.id).length;
+      store.release = () => undefined;
+      try {
+        await first.orch.stop();
+      } finally {
+        store.release = release;
+      }
+      const wrote = first.events(run.id).length - eventsBefore;
+      if (wrote > 0) problems.push(`the killed process wrote ${wrote} more events`);
+      if (store.peek('default', 'sim-effect', keyOf(inFlight!))?.state !== 'in-progress')
+        problems.push('the in-flight idempotency claim was not left behind by the kill');
       e = e.restart();
       engines.push(e);
       finished = await e.orch.waitForRun(run.id, 10_000);
+      claimTakenOver = e.state.idempotency.peek('default', 'sim-effect', keyOf(inFlight!))?.state === 'succeeded';
+      if (!claimTakenOver) problems.push('the abandoned claim was not taken over and completed after restart');
     }
     const want = expected(s);
-    const problems: string[] = [];
     const effectsOk = JSON.stringify(e.world.effects) === JSON.stringify(want.effects);
     if (!effectsOk) problems.push(`effects ${e.world.effects.join(',')} instead of ${want.effects.join(',')}`);
     if (finished.status !== want.status) problems.push(`ended ${finished.status} instead of ${want.status}`);
     // A label that finished before the crash must reach the adapter once; only the one in flight may
     // be re-dispatched (under the same idempotency key).
-    const inFlight =
-      s.crash.phase === 'step' ? label(s.crash.at) : s.crash.phase === 'compensation' ? undoLabel(s.crash.at) : null;
     const counts = new Map<string, number>();
     for (const c of e.world.calls) counts.set(c, (counts.get(c) ?? 0) + 1);
     let finishedStepRerun = false;
@@ -168,6 +186,10 @@ async function play(s: Scenario): Promise<Outcome> {
       if (count > 1) redispatches += count - 1;
     }
     if (finishedStepRerun) problems.push(`a finished step reached the adapter twice: ${e.world.calls.join(',')}`);
+    // Every adapter call, the re-dispatch included, must carry the step's own idempotency key.
+    const badKeys = e.world.calls.filter((c, i) => e.world.callKeys[i] !== keyOf(c));
+    const keysOk = badKeys.length === 0 && e.world.callKeys.length === e.world.calls.length;
+    if (!keysOk) problems.push(`adapter calls without their idempotency key: ${badKeys.join(',')}`);
     const chainOk = e.state.events.verify('default').ok;
     if (!chainOk) problems.push('event log hash chain broken');
     return {
@@ -177,6 +199,8 @@ async function play(s: Scenario): Promise<Outcome> {
       effectsOk,
       finishedStepRerun,
       redispatches,
+      keysOk,
+      claimTakenOver,
       chainOk,
       problems,
     };
@@ -199,9 +223,12 @@ function render(results: Outcome[]): string {
     '',
     `**What this is.** ${total} workflows drawn from a fixed seed (${SEED}). Each is a chain of 2 to 6 effectful steps,`,
     'every one with a compensation. Some succeed, some fail at the end and ask for rollback, some fail without it.',
-    `In ${crashes.length} of them the process is killed while a step or a compensation is in flight (a hard stop: nothing`,
-    'more is persisted), and a new process takes over the same database. Every run is then checked against what should',
-    'have happened in the outside world.',
+    `In ${crashes.length} of them the orchestrator is killed while a step or a compensation is in flight, and a fresh`,
+    'orchestrator and step runtime start over the same database and recover the run. The kill is a hard one: the dying',
+    'orchestrator gets no chance to release the idempotency claim it holds or to write anything else, so recovery starts',
+    'from what a crashed process leaves behind. Both orchestrators run inside one test process over one in-memory SQLite',
+    'database; nothing here reopens a database file from disk. Every run is then checked against what should have',
+    'happened in the outside world.',
     '',
     '**What it is not.** A load test, or a test against real external systems. The outside world here is a simulated API',
     'that dedupes by idempotency key, as payment and e-mail APIs do. OmniFlow is single-node by design; this does not',
@@ -213,14 +240,18 @@ function render(results: Outcome[]): string {
     '|---|---|',
     `| ended in the right state (succeeded, failed or rolled back) | ${count((r) => r.status === r.expectedStatus)} / ${total} |`,
     `| outside world saw each effect once, in order | ${count((r) => r.effectsOk)} / ${total} |`,
-    `| rollbacks undid every completed step, latest first | ${rollbacks.filter((r) => r.effectsOk).length} / ${rollbacks.length} |`,
+    `| rollbacks ran the compensation of every completed step once, latest first | ${rollbacks.filter((r) => r.effectsOk).length} / ${rollbacks.length} |`,
     `| runs that survived a kill mid-step or mid-rollback | ${crashes.filter((r) => r.problems.length === 0).length} / ${crashes.length} |`,
     `| a step that had finished reached the adapter again | ${count((r) => r.finishedStepRerun)} times |`,
     `| event log hash chain verifies | ${count((r) => r.chainOk)} / ${total} |`,
-    `| kills after which the in-flight call was dispatched again, once, under the same key | ${crashes.filter((r) => r.redispatches === 1).length} / ${crashes.length} |`,
+    `| every adapter call carried its step's idempotency key | ${count((r) => r.keysOk)} / ${total} |`,
+    `| kills that left the in-flight claim behind, taken over and completed after restart | ${crashes.filter((r) => r.claimTakenOver).length} / ${crashes.length} |`,
+    `| kills after which the in-flight call was dispatched again, once, under the same key | ${crashes.filter((r) => r.redispatches === 1 && r.keysOk).length} / ${crashes.length} |`,
     '',
     'That re-dispatch is how exactly-once works here: the external system sees the same key twice and acts once. A downstream',
-    'system that ignores idempotency keys would see that call twice; see "Know the limits" in the README.',
+    'system that ignores idempotency keys would see that call twice; see "Know the limits" in the README. The simulated',
+    'compensations record that they ran; they do not model undoing a real external change, so the rollback row checks',
+    'which compensations ran and in what order, not the state of a real downstream system.',
     '',
   ];
   const failures = results.filter((r) => r.problems.length > 0);
