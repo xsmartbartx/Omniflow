@@ -42,7 +42,10 @@ LABEL org.opencontainers.image.title="OmniFlow" \
       org.opencontainers.image.version="${VERSION}"
 
 # tini reaps zombies and forwards signals, so shutdown is graceful and shell steps cannot linger.
-RUN apk add --no-cache tini \
+# apk upgrade pulls Alpine security fixes released after the base image was built (the image
+# scan fails on a fixed HIGH, e.g. busybox CVE-2026-124747 in 1.38.0-r9).
+RUN apk upgrade --no-cache \
+ && apk add --no-cache tini \
  && addgroup -S -g 10001 omniflow \
  && adduser -S -u 10001 -G omniflow -h /app omniflow \
  && mkdir -p /data /etc/omniflow/policies \
