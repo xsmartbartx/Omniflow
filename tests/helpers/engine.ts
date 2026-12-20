@@ -20,6 +20,8 @@ export interface World {
   effects: string[];
   /** Raw invocations of effectful capabilities (including replays that reached the adapter). */
   calls: string[];
+  /** The idempotency key each of those invocations carried, in the same order as `calls`. */
+  callKeys: (string | undefined)[];
   compensations: string[];
   failUndo: Set<string>;
   attempts: Map<string, number>;
@@ -32,6 +34,7 @@ export interface World {
 export const newWorld = (): World => ({
   effects: [],
   calls: [],
+  callKeys: [],
   compensations: [],
   failUndo: new Set(),
   attempts: new Map(),
@@ -92,6 +95,7 @@ export function simCapabilities(world: World) {
       },
       execute: async (ctx, i: { label: string; hangMs?: number }) => {
         world.calls.push(i.label);
+        world.callKeys.push(ctx.idempotencyKey);
         // The external system dedupes by idempotency key, as real payment/e-mail APIs do.
         const dedupe = ctx.idempotencyKey ?? i.label;
         if (!world.seenKeys.has(dedupe)) {
