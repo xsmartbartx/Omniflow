@@ -1,7 +1,10 @@
 import type { AuthoringService } from '../authoring/index.ts';
+import type { CorePlans } from '../billing/core-plans.ts';
+import type { BillingConfig, BillingService } from '../billing/service.ts';
 import type { AdapterConfig, CapabilityRegistry } from '../capabilities/index.ts';
 import type { Clock, Logger, LogLevel } from '../core/index.ts';
 import type { AlertManager, AnalysisAgent, MetricsRegistry } from '../insight/index.ts';
+import type { NexoraService, OutboxWorker } from '../nexora/index.ts';
 import type { ApprovalService, Orchestrator } from '../orchestration/orchestrator/index.ts';
 import type { RegistryService } from '../orchestration/registry/index.ts';
 import type { CircuitBreakers } from '../orchestration/runtime/index.ts';
@@ -11,9 +14,7 @@ import type { EnvironmentName } from '../schemas/index.ts';
 import type { PolicyEngine } from '../security/policy/index.ts';
 import type { SecretBroker } from '../security/secret-broker/index.ts';
 import type { State } from '../state/index.ts';
-import type { NexoraService, OutboxWorker } from '../nexora/index.ts';
 import type { Authenticator } from './auth.ts';
-import type { BillingConfig, StripeBillingService } from '../billing/service.ts';
 
 /**
  * The contract between the Gateway and whatever assembles the platform. The Gateway depends on
@@ -67,6 +68,8 @@ export interface Config {
     assertionCookie: string;
   };
   billing: BillingConfig;
+  /** "Continue with NEXORA" on the sign-in page (standalone mode); absent when OMNIFLOW_NEXORA_SSO_SECRET is unset. */
+  nexoraSignIn?: { secret: string; url: string };
 }
 
 /** Sends the platform's own mail (password resets). Absent when no SMTP relay is configured. */
@@ -94,7 +97,9 @@ export interface OmniFlow {
   analysis: AnalysisAgent;
   alerts: AlertManager;
   authoring: AuthoringService;
-  billing: StripeBillingService;
+  billing: BillingService;
+  /** Plans from NEXORA Core. Present only when NEXORA_SYNC_SECRET is set. */
+  corePlans?: CorePlans;
   /** Outgoing mail, when an SMTP relay is configured. */
   mailer: Mailer | undefined;
   /** Present only when OMNIFLOW_RUN_WEBHOOKS is set. */

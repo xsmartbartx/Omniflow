@@ -51,8 +51,8 @@ are what the code actually does, so the text can be checked against them.
 - The marketing website sets no cookies and has no analytics; the theme choice sits in the visitor's browser. The web server keeps
   ordinary access logs (IP address, time, page).
 
-**Processors and places**: the hosting provider (Oracle Cloud, region `[region]`), Squarespace (DNS only), Stripe if billing is turned on
-(payment data never touches OmniFlow; Stripe Checkout and its portal hold it), and any AI model provider the customer chooses to
+**Processors and places**: the hosting provider (Oracle Cloud, region `[region]`), Squarespace (DNS only), NEXORA for plans and
+optional sign-in (payment is taken by NEXORA through Stripe; payment data never touches OmniFlow), and any AI model provider the customer chooses to
 configure (off by default; prompts are sent to that provider).
 
 **Points for counsel**

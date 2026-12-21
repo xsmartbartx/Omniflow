@@ -1,4 +1,4 @@
-/** Public plan ladder. Stripe Price IDs are configured separately per environment. */
+/** Plan ladder as shown and enforced here. Prices are sold by NEXORA Core; these labels mirror its catalog. */
 export const BILLING_PLANS = {
   free: {
     id: 'free',
@@ -19,7 +19,7 @@ export const BILLING_PLANS = {
     features: [
       '500 workflow runs per calendar month',
       'All workflow authoring features',
-      'Self-service billing management',
+      'Billing in the NEXORA Console',
     ],
   },
   team: {
@@ -34,14 +34,7 @@ export const BILLING_PLANS = {
 } as const;
 
 export type PlanId = keyof typeof BILLING_PLANS;
-export type PaidPlanId = Exclude<PlanId, 'free'>;
 
-export function isPaidPlan(value: unknown): value is PaidPlanId {
-  return value === 'pro' || value === 'team';
-}
-
-/** A paid tier is active only while Stripe confirms an active or trialing subscription. */
-export function effectivePlan(plan: unknown, status: unknown): PlanId {
-  if ((status === 'active' || status === 'trialing') && isPaidPlan(plan)) return plan;
-  return 'free';
+export function isPlanId(value: unknown): value is PlanId {
+  return typeof value === 'string' && Object.hasOwn(BILLING_PLANS, value);
 }

@@ -69,7 +69,7 @@ the npm name `omniflow` belongs to someone else. See `replica/brand.md`. This ne
   clearest on trademarks, but its domains are mostly taken (several registered together in May 2026) and the GitHub
   organisation and PyPI name are taken. Perdura is also in live use: a managed SAP HANA hosting company at
   `perdura.cloud` and `perdura.net` (class 42), a chess product and a memorials service. See `replica/brand.md`. A trademark lawyer should decide.
-- The real NEXORA Core contracts, the Pro-limit rule, prices and the Stripe objects.
+- The real NEXORA Core contracts for NEXORA mode. Plans and prices are settled: NEXORA Core sells them ([`billing.md`](billing.md)).
 - Audit-log and run-record retention (tiered retention is an open architecture question, Q6); only artifacts and delivery rows can be pruned today.
 - A lawyer's review of the privacy and terms drafts, and the operating entity's name.
 - Back up `OMNIFLOW_MASTER_KEY` from the host's `.env`.

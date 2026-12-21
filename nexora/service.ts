@@ -1,9 +1,9 @@
-import { ConflictError, EntitlementError, type Logger, nullLogger, ValidationError } from '../core/index.ts';
+import { EntitlementError, type Logger, nullLogger } from '../core/index.ts';
 import type { AdmissionGate } from '../orchestration/scheduler/index.ts';
 import type { EventRecord } from '../schemas/events.ts';
 import type { Principal } from '../schemas/index.ts';
 import type { NexoraOrg, OutboxKind, RunRecord, State, UserRecord } from '../state/index.ts';
-import { omniflowRoles } from './roles.ts';
+import { provisionOrg, provisionUser } from './provision.ts';
 import type { CorePorts, EntitlementDecision, VerifiedIdentity } from './types.ts';
 
 export const RUN_START = 'run.start' as const;
@@ -29,7 +29,6 @@ const outboxKind = (type: string): OutboxKind | undefined => {
   if (USAGE_EVENTS.has(type)) return 'usage';
   return AUDIT_EVENTS.has(type) ? 'audit' : undefined;
 };
-const ORG_ID = /^[A-Za-z0-9_-]{1,100}$/;
 
 export interface NexoraServiceOptions {
   /** How long a fetched entitlement is fresh. */
@@ -73,56 +72,15 @@ export class NexoraService {
   /** Verify an assertion and make sure the org, user and entitlement exist locally. */
   async signIn(assertion: string): Promise<{ user: UserRecord; org: NexoraOrg; identity: VerifiedIdentity }> {
     const identity = await this.core.identity.verifyAssertion(assertion);
-    const org = this.provisionOrg(identity.orgId);
+    const org = provisionOrg(this.st, identity.orgId);
     if (org.status !== 'active') {
       throw new EntitlementError('ENTITLEMENT_DENIED', 'This organisation is not active for OmniFlow');
     }
-    const user = this.provisionUser(org, identity);
+    const user = provisionUser(this.st, org, identity);
     await this.refreshEntitlement(org.orgId).catch((e) => {
       this.log.warn('entitlement refresh failed at sign-in', { orgId: org.orgId, error: e });
     });
     return { user, org, identity };
-  }
-
-  private provisionOrg(orgId: string): NexoraOrg {
-    if (!ORG_ID.test(orgId)) {
-      throw new ValidationError('Invalid organisation id', [
-        { path: 'orgId', code: 'INVALID_ORG', message: 'Organisation ids may only use letters, digits, - and _' },
-      ]);
-    }
-    return this.st.db.transaction(() => {
-      const existing = this.st.nexora.getOrg(orgId);
-      if (existing) return existing;
-      const tenant = `nx_${orgId}`;
-      this.st.identity.ensureTenant(tenant, `NEXORA organisation ${orgId}`);
-      const org = this.st.nexora.insertOrg(orgId, tenant, 'free');
-      this.st.events.append({ tenant, type: 'system.started', data: { nexoraOrg: orgId, provisioned: true } });
-      return org;
-    });
-  }
-
-  private provisionUser(org: NexoraOrg, id: VerifiedIdentity): UserRecord {
-    const roles = omniflowRoles(id.role);
-    return this.st.db.transaction(() => {
-      const link = this.st.nexora.getIdentity(org.orgId, id.userId);
-      if (link) {
-        this.st.identity.updateUser(link.userId, { roles });
-        this.st.nexora.upsertIdentity({ ...link, role: id.role });
-        return this.st.identity.getUser(link.userId)!;
-      }
-      if (this.st.identity.getUserByEmail(org.tenant, id.email)) {
-        throw new ConflictError('A different NEXORA user already uses this email in this organisation');
-      }
-      const user = this.st.identity.createUser({ tenant: org.tenant, email: id.email, name: id.name, roles });
-      this.st.nexora.upsertIdentity({
-        orgId: org.orgId,
-        externalUserId: id.userId,
-        tenant: org.tenant,
-        userId: user.id,
-        role: id.role,
-      });
-      return user;
-    });
   }
 
   /** Ask Core and cache the answer. Also applies Core's view of the org status. */

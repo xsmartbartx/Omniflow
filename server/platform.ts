@@ -2,11 +2,11 @@ import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import type { LlmClient } from '../authoring/index.ts';
 import { AuthoringService } from '../authoring/index.ts';
+import { CorePlans } from '../billing/core-plans.ts';
+import { BillingService } from '../billing/service.ts';
 import { type CapabilityRegistry, createDefaultRegistry, sendToChannel } from '../capabilities/index.ts';
 import { type Clock, createLogger, type Logger, randomToken, systemClock } from '../core/index.ts';
 import { Authenticator } from '../gateway/auth.ts';
-import { StripeBillingService } from '../billing/service.ts';
-import { createMailer } from './mailer.ts';
 import type { Mailer, OmniFlow } from '../gateway/context.ts';
 import { AlertManager, AnalysisAgent, createMetrics, formatAlert } from '../insight/index.ts';
 import { FakeCore, NexoraService, OutboxWorker } from '../nexora/index.ts';
@@ -21,6 +21,7 @@ import { createKeyring, SecretBroker } from '../security/secret-broker/index.ts'
 import { openState, type State, stateOptionsFor } from '../state/index.ts';
 import type { Config } from './config.ts';
 import { createAnthropicClient } from './llm-client.ts';
+import { createMailer } from './mailer.ts';
 import { WebhookDispatcher } from './webhooks.ts';
 
 export type { OmniFlow };
@@ -92,7 +93,10 @@ export function createOmniflow(config: Config, overrides: OmniflowOverrides = {}
     : undefined;
   const fakeCore = config.mode === 'nexora' ? (overrides.core ?? new FakeCore()) : undefined;
   const nexoraService = fakeCore ? new NexoraService(state, fakeCore, { log }) : undefined;
-  const billing = new StripeBillingService(state, config.billing, config.publicUrl, clock);
+  const billing = new BillingService(state, config.billing, clock);
+  const corePlans = config.billing.syncSecret
+    ? new CorePlans(state, { secret: config.billing.syncSecret, apiUrl: config.billing.coreUrl, log })
+    : undefined;
   let stopMirroring: (() => void) | undefined;
   const runs = new RunService({
     state,
@@ -159,6 +163,7 @@ export function createOmniflow(config: Config, overrides: OmniflowOverrides = {}
     approvals,
     auth,
     billing,
+    ...(corePlans ? { corePlans } : {}),
     mailer: overrides.mailer ?? createMailer(config),
     metrics,
     analysis,
@@ -186,6 +191,7 @@ export function createOmniflow(config: Config, overrides: OmniflowOverrides = {}
       stopMirroring = app.nexora?.service.observe();
       app.nexora?.worker.start();
       app.webhooks?.start();
+      corePlans?.start(config.billing.syncMinutes * 60_000);
       if (config.analysisIntervalHours > 0) {
         // First pass a few minutes after boot (so there is history to read), then on the configured cadence.
         const every = config.analysisIntervalHours * 3_600_000;
@@ -222,6 +228,7 @@ export function createOmniflow(config: Config, overrides: OmniflowOverrides = {}
       stopMirroring?.();
       app.nexora?.worker.stop();
       app.webhooks?.stop();
+      corePlans?.stop();
       if (analysisTimer) clearTimeout(analysisTimer);
       await orchestrator.stop();
       state.events.append({ tenant: 'default', type: 'system.stopped', data: {} });

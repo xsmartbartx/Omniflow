@@ -1,22 +1,17 @@
 import { describe, expect, it } from 'vitest';
-import { BILLING_PLANS, effectivePlan, isPaidPlan } from '../../billing/catalog.ts';
+import { BILLING_PLANS, isPlanId } from '../../billing/catalog.ts';
 
 describe('billing plan ladder', () => {
-  it('defines a free tier, a 500-run Pro limit, and a higher Team tier', () => {
-    expect(BILLING_PLANS.free.monthlyRunLimit).toBe(25);
-    expect(BILLING_PLANS.pro.monthlyUsd).toBe(19);
-    expect(BILLING_PLANS.pro.monthlyRunLimit).toBe(500);
-    expect(BILLING_PLANS.team.monthlyUsd).toBe(49);
-    expect(BILLING_PLANS.team.monthlyRunLimit).toBe(2500);
+  it("matches NEXORA Core's omniflow catalog: 25 free runs, 500 on Pro, 2,500 on Team", () => {
+    expect(Object.values(BILLING_PLANS).map((p) => [p.id, p.monthlyUsd, p.monthlyRunLimit])).toEqual([
+      ['free', 0, 25],
+      ['pro', 19, 500],
+      ['team', 49, 2500],
+    ]);
   });
 
-  it('grants paid limits only for active or trialing subscriptions', () => {
-    expect(effectivePlan('pro', 'active')).toBe('pro');
-    expect(effectivePlan('team', 'trialing')).toBe('team');
-    expect(effectivePlan('pro', 'past_due')).toBe('free');
-    expect(effectivePlan('team', 'canceled')).toBe('free');
-    expect(effectivePlan('owner', 'active')).toBe('free');
-    expect(isPaidPlan('pro')).toBe(true);
-    expect(isPaidPlan('free')).toBe(false);
+  it('knows only its own plan ids', () => {
+    expect(['free', 'pro', 'team'].every(isPlanId)).toBe(true);
+    expect(['enterprise', 'toString', '', null, 1].some(isPlanId)).toBe(false);
   });
 });

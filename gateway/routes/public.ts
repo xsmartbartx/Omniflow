@@ -1,4 +1,5 @@
 import { AuthenticationError, ForbiddenError, NotFoundError, ValidationError } from '../../core/index.ts';
+import { NexoraSignInError, signInWithNexora } from '../../nexora/index.ts';
 import { ACTIONS } from '../../schemas/index.ts';
 import { clearSessionCookie, type RouteDef, sessionCookie } from '../http.ts';
 import { mailLink, RESET_MAIL, VERIFY_MAIL } from './mail.ts';
@@ -62,6 +63,7 @@ export function publicRoutes(getOpenApi: () => object): RouteDef[] {
         passwordReset: Boolean(app.mailer) && app.config.mode === 'standalone',
         signupVerifyEmail: app.config.signup.enabled && app.config.signup.verifyEmail && Boolean(app.mailer),
         signup: app.config.signup.enabled,
+        ...(app.config.nexoraSignIn ? { nexoraSignInUrl: app.config.nexoraSignIn.url } : {}),
         ...(app.config.signup.enabled && (app.config.signup.termsUrl || app.config.signup.privacyUrl)
           ? {
               signupTerms: {
@@ -128,6 +130,37 @@ export function publicRoutes(getOpenApi: () => object): RouteDef[] {
             ...clientOf(req),
           }),
         ),
+    },
+    {
+      method: 'GET',
+      url: '/v1/auth/nexora',
+      summary:
+        'Sign in with a one-time link from account.onenexora.com (sets a session cookie, redirects to the console)',
+      tag: 'Auth',
+      public: true,
+      raw: true,
+      limit: 'sso',
+      schema: { querystring: obj({ token: { type: 'string', maxLength: 4096 } }, ['token']) },
+      handler: ({ req, reply, app, query }) => {
+        const nx = app.config.nexoraSignIn;
+        if (!nx) throw new NotFoundError('Not found');
+        try {
+          const user = signInWithNexora(app.state, query.token, nx.secret);
+          const { token } = app.auth.issueSession(user, app.config.sessionTtlHours * 3_600_000, clientOf(req));
+          const secure = app.config.publicUrl.startsWith('https:');
+          reply.header('set-cookie', sessionCookie(token, app.config.sessionTtlHours * 3600, secure));
+          reply.code(303).header('location', '/#/dashboard').send();
+        } catch (e) {
+          if (!(e instanceof NexoraSignInError)) throw e;
+          // only a code goes back, never text from the link, so a link cannot put words on the page
+          app.state.events.append({
+            tenant: 'default',
+            type: 'auth.login-failed',
+            data: { reason: `nexora-${e.reason}`, ip: req.ip },
+          });
+          reply.code(303).header('location', `/#/login?nexora_error=${e.reason}`).send();
+        }
+      },
     },
     {
       method: 'POST',
@@ -267,6 +300,7 @@ export function publicRoutes(getOpenApi: () => object): RouteDef[] {
                   name: user.name,
                   roles: user.roles,
                   mustChangePassword: user.mustChangePassword,
+                  hasPassword: user.passwordHash !== undefined,
                 },
               }
             : {}),

@@ -61,19 +61,21 @@ export default async function account() {
           ['Environment', me.environment],
         ]),
       ),
-      card(
-        'Change password',
-        h(
-          'form',
-          { class: 'form', onSubmit: change },
-          field('Current password', current),
-          field('New password', next, 'At least 12 characters, not containing your email.'),
-          field('Repeat new password', again),
-          slot,
-          button('Change password', { kind: 'primary', type: 'submit' }),
-          h('p', { class: 'muted' }, 'You will be signed out everywhere and asked to sign in again.'),
+      // someone who signs in through NEXORA has no password here
+      me.user?.hasPassword !== false &&
+        card(
+          'Change password',
+          h(
+            'form',
+            { class: 'form', onSubmit: change },
+            field('Current password', current),
+            field('New password', next, 'At least 12 characters, not containing your email.'),
+            field('Repeat new password', again),
+            slot,
+            button('Change password', { kind: 'primary', type: 'submit' }),
+            h('p', { class: 'muted' }, 'You will be signed out everywhere and asked to sign in again.'),
+          ),
         ),
-      ),
       can('audit.read') &&
         card(
           'Download your data',
