@@ -122,19 +122,25 @@ export class CorePlans {
     const counts: PullCounts = { applied: 0, pending: 0, stale: 0, freed: 0, skipped: 0 };
     this.st.db.transaction(() => {
       const listed = new Set<string>();
+      let unidentified = false;
       for (const raw of entitlements) {
         const orgId = (raw as { org_id?: unknown } | null)?.org_id;
         // Listed but unreadable (a plan this version does not know): keep what it has rather than drop it to Free.
         if (typeof orgId === 'string') listed.add(orgId);
+        else unidentified = true;
         const update = parseUpdate(raw, asOf);
         if (update) counts[this.apply(update)]++;
         else counts.skipped++;
       }
+      // Whoever an entry without an id was about would look absent, so nobody is freed over such a list.
+      if (unidentified) return;
       for (const orgId of this.st.nexora.paidCorePlanOrgs()) {
         if (listed.has(orgId)) continue;
         const status = this.apply({ orgId, plan: 'free', asOf, currentPeriodEnd: null, complimentary: false });
         if (status !== 'stale') counts.freed++;
       }
+      // The list also confirms who is Free, so an older update that arrives late stays ignored.
+      this.st.nexora.confirmFreeCorePlans(asOf);
     });
     return counts;
   }

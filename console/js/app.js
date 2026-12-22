@@ -322,6 +322,9 @@ async function start() {
     return;
   }
   boot();
+  // A refused NEXORA link leaves the session that was already open: say so instead of showing it silently.
+  const nexoraError = location.hash.startsWith('#/login') ? hashParam(location.hash, 'nexora_error') : '';
+  if (nexoraError) toast((await import('./views/login.js')).nexoraErrorText(nexoraError), 'bad');
   if (['#/login', '#/signup'].some((h) => location.hash.startsWith(h)) || !location.hash) location.hash = '#/dashboard';
   void renderRoute();
 }

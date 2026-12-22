@@ -139,6 +139,23 @@ describe('plans pulled from NEXORA Core', () => {
       expect(await planOf(call)).toBe('pro');
     }));
 
+  it('ignores a late update older than the pull that confirmed Free', () =>
+    withApi(async (api) => {
+      const call = await nexoraUser(api);
+      await pushPlan(api, { plan_id: 'free', as_of: now() - 120 });
+      await puller(api, listing([])).plans.sync();
+      await pushPlan(api, { as_of: now() - 60 });
+      expect(await planOf(call)).toBe('free');
+    }));
+
+  it('frees nobody over a list with an entry it cannot identify', () =>
+    withApi(async (api) => {
+      const call = await nexoraUser(api);
+      await pushPlan(api, { as_of: now() - 60 });
+      expect(await puller(api, listing([null])).plans.sync()).toMatchObject({ skipped: 1, freed: 0 });
+      expect(await planOf(call)).toBe('pro');
+    }));
+
   it('does not free an organisation listed with a plan this version does not know', () =>
     withApi(async (api) => {
       const call = await nexoraUser(api);

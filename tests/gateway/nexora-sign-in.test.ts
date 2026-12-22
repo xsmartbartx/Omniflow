@@ -71,7 +71,9 @@ describe('Continue with NEXORA', () => {
   });
 
   it('refuses a disabled person, and a second NEXORA account with an email already in the workspace', async () => {
-    expect((await openLink(api, ssoToken({ sub: 'user_9' }))).headers.location).toBe('/#/login?nexora_error=conflict');
+    await nexoraUser(api, { sub: 'user_8', email: 'eve@example.com' });
+    const second = ssoToken({ sub: 'user_9', email: 'eve@example.com' });
+    expect((await openLink(api, second)).headers.location).toBe('/#/login?nexora_error=conflict');
     const claims = { sub: 'user_4', email: 'dee@example.com' };
     const id = (await (await nexoraUser(api, claims))('GET', '/v1/auth/me')).body.user.id;
     api.app.state.identity.updateUser(id, { disabled: true });

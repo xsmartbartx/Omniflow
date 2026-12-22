@@ -41,7 +41,7 @@ Docker Compose reads `.env` next to `docker-compose.yml` (or the file named by `
 | `NEXORA_CONSOLE_URL` | `https://console.onenexora.com` | Where the console sends people to buy or change a plan. |
 | `OMNIFLOW_NEXORA_SSO_SECRET` | | Shared with NEXORA's account app. At least 32 characters. Turns on "Continue with NEXORA", which lets any NEXORA user make a workspace for their organisation. Standalone mode only. |
 | `OMNIFLOW_NEXORA_SIGN_IN_URL` | `https://account.onenexora.com/sso/omniflow` | Where "Continue with NEXORA" goes. |
-| `OMNIFLOW_BILLING_ENABLED` | `false` | Enforce the run quotas without `NEXORA_SYNC_SECRET`; every customer workspace is then on Free. |
+| `OMNIFLOW_BILLING_ENABLED` | `false` | Enforce the run quotas without `NEXORA_SYNC_SECRET`. Customer workspaces are then on Free, or on the last plan NEXORA gave them before the secret was removed. |
 | `OMNIFLOW_SIGNUP_VERIFY_EMAIL` | `false` | Hold each new account until its owner follows a link emailed to them (works once, expires in 30 minutes); until then they cannot sign in. Needs `OMNIFLOW_SMTP_URL`, and the server will not start without it. |
 | `OMNIFLOW_SIGNUP_TERMS_URL` | | An `https://` page of terms. With this or the privacy URL set, sign-up requires ticking an acceptance box, and the acceptance (with the URLs agreed to) is recorded on the account's creation event. |
 | `OMNIFLOW_SIGNUP_PRIVACY_URL` | | An `https://` privacy policy page, handled the same way. |

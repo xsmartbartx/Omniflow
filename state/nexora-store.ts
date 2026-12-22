@@ -187,6 +187,14 @@ export class NexoraStore {
     return this.db.all<{ org_id: string }>("SELECT org_id FROM core_plans WHERE plan <> 'free'").map((r) => r.org_id);
   }
 
+  confirmFreeCorePlans(asOf: number): void {
+    this.db.run("UPDATE core_plans SET as_of = ?, updated_at = ? WHERE plan = 'free' AND as_of < ?", [
+      asOf,
+      this.now(),
+      asOf,
+    ]);
+  }
+
   // ---- one-time sign-in tokens
   /** Use up a NEXORA sign-in token. False when it was already used. Expired ones are forgotten on the way. */
   useSignInToken(jti: string, expiresAt: string): boolean {
