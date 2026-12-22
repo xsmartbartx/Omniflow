@@ -606,4 +606,27 @@ WHEN EXISTS (SELECT 1 FROM tenants WHERE id = OLD.tenant_id)
 BEGIN SELECT RAISE(ABORT, 'plans cannot be deleted'); END;
 `,
   },
+  {
+    id: 8,
+    name: 'core-plans',
+    sql: `
+-- The plan NEXORA Core gave each organisation, pushed and pulled (billing/core-plans.ts). No foreign key: a plan can
+-- arrive before the organisation first signs in. billing_accounts and billing_webhook_events (migration 4) belonged to
+-- the removed Stripe integration and are no longer read or written.
+CREATE TABLE core_plans (
+  org_id TEXT PRIMARY KEY,
+  plan TEXT NOT NULL CHECK (plan IN ('free','pro','team')),
+  as_of INTEGER NOT NULL,                          -- unix seconds
+  current_period_end INTEGER,                      -- unix seconds
+  complimentary INTEGER NOT NULL DEFAULT 0 CHECK (complimentary IN (0,1)),
+  updated_at TEXT NOT NULL
+);
+
+-- NEXORA sign-in tokens already used, kept until they expire so each works once.
+CREATE TABLE nexora_sign_ins (
+  jti TEXT PRIMARY KEY,
+  expires_at TEXT NOT NULL
+);
+`,
+  },
 ];

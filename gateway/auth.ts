@@ -147,13 +147,21 @@ export class Authenticator {
     throw new AuthenticationError('Invalid email or password');
   }
 
+  /**
+   * Accounts a password could open. Someone who also signs in through NEXORA has a passwordless user with the same
+   * email in their organisation's workspace; it must not make their password sign-in ambiguous.
+   */
+  private passwordUsers(email: string): UserRecord[] {
+    return this.st.identity.findUsersByEmail(email.trim()).filter((u) => u.passwordHash);
+  }
+
   async login(
     email: string,
     password: string,
     opts: { tenant?: string; ip?: string; userAgent?: string } = {},
   ): Promise<LoginResult> {
     const generic = new AuthenticationError('Invalid email or password');
-    const candidates = this.st.identity.findUsersByEmail(email).filter((u) => !opts.tenant || u.tenant === opts.tenant);
+    const candidates = this.passwordUsers(email).filter((u) => !opts.tenant || u.tenant === opts.tenant);
     const user = candidates.length === 1 ? candidates[0] : undefined;
 
     // Always burn the same amount of time, whether or not the account exists.
@@ -278,8 +286,8 @@ export class Authenticator {
 
   /**
    * Delete a self-serve account and everything it owns. Only the administrator of a tenant made by sign-up may do it,
-   * must re-enter the password, and must have cancelled any paid subscription first. The audit log is append-only and
-   * keeps its record of what happened, including the address used to sign up; the chain still verifies.
+   * and must re-enter the password. These workspaces are always on Free (paid plans belong to a NEXORA organisation's), so
+   * there is no subscription to cancel. The audit log is append-only and keeps its record of what happened, including the address used to sign up; the chain still verifies.
    */
   async deleteAccount(principal: Principal, password: string): Promise<void> {
     if (principal.type !== 'user') throw new ForbiddenError('Only people can delete an account');
@@ -288,12 +296,6 @@ export class Authenticator {
     const user = this.st.identity.getUser(principal.id);
     if (!user?.passwordHash || !(await verifyPassword(password, user.passwordHash)))
       throw new AuthenticationError('The password is incorrect');
-    const subscription = this.st.db.get<{ status: string }>(
-      `SELECT status FROM billing_accounts
-       WHERE tenant_id = ? AND stripe_subscription_id IS NOT NULL AND status IN ('active', 'trialing', 'past_due')`,
-      [principal.tenant],
-    );
-    if (subscription) throw new ConflictError('Cancel your subscription first, then delete the account.');
     this.st.db.transaction(() => {
       this.audit('auth.account-deleted', principal.tenant, { userId: user.id }, { type: 'user', id: user.id });
       this.st.identity.removeTenant(principal.tenant);
@@ -306,9 +308,9 @@ export class Authenticator {
    * disabled, or ambiguous): the caller answers the same either way so the form cannot be used to find accounts.
    */
   requestPasswordReset(email: string): MailedToken | undefined {
-    const matches = this.st.identity.findUsersByEmail(email.trim());
+    const matches = this.passwordUsers(email);
     const user = matches.length === 1 ? matches[0] : undefined;
-    if (!user || user.disabled || !user.passwordHash) return undefined;
+    if (!user || user.disabled) return undefined;
     const mailed = this.issueToken('password-reset', user.id, user.email, user.name);
     this.st.events.append({
       tenant: user.tenant,
@@ -391,9 +393,9 @@ export class Authenticator {
     checkPasswordPolicy(u.password, email);
     if (this.st.identity.findUsersByEmail(email).length > 0)
       throw new ConflictError('An account with this email already exists. Sign in instead.');
-    // the operator's own tenant does not count against the cap
-    if (this.st.identity.listTenants().length - 1 >= opts.maxTenants)
-      throw new ForbiddenError('New accounts are not being accepted right now.');
+    // neither the operator's own tenant nor NEXORA organisations' workspaces count against the cap
+    const accounts = this.st.identity.listTenants().filter((t) => t.id !== 'default' && !t.id.startsWith('nx_'));
+    if (accounts.length >= opts.maxTenants) throw new ForbiddenError('New accounts are not being accepted right now.');
     const passwordHash = await hashPassword(u.password);
     const tenant = `acct-${randomToken(6)
       .toLowerCase()

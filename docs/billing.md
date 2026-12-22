@@ -1,0 +1,56 @@
+# Plans and billing
+
+NEXORA Core sells OmniFlow's plans, with every other NEXORA product. People buy, change and cancel them in the
+[NEXORA Console](https://console.onenexora.com/billing). OmniFlow holds no Stripe key, checkout, portal or webhook: it is
+told the plan, counts runs and enforces the limit.
+
+| Plan | Price | Workflow runs / UTC calendar month |
+|---|---:|---:|
+| Free | $0 | 25 |
+| Pro | $19/month | 500 |
+| Team | $49/month | 2,500 |
+
+The limits live in `billing/catalog.ts` and must match the `omniflow` plans in NEXORA's `packages/billing/src/plans.ts`.
+
+## Who is on which plan
+
+- **A NEXORA organisation's workspace** (made by "Continue with NEXORA") is on the plan the organisation bought.
+- **A workspace made by email sign-up** is on Free. To pay, its owner continues with NEXORA and works in the
+  organisation's own workspace. The two stay separate and nothing is moved between them.
+- **The operator's own `default` workspace** is never metered.
+
+Quotas are enforced when `NEXORA_SYNC_SECRET` is set, or with `OMNIFLOW_BILLING_ENABLED=true`. A normal self-hosted install
+sets neither, and its runs are not limited.
+
+## Setup
+
+```dotenv
+NEXORA_SYNC_SECRET=...            # the same value as OMNIFLOW_SYNC_SECRET in NEXORA Core
+OMNIFLOW_NEXORA_SSO_SECRET=...    # the same value as OMNIFLOW_SSO_SECRET in NEXORA's account app
+```
+
+Make each with `openssl rand -base64 48`; anything shorter than 32 characters stops the server. Use a different value for each.
+
+Setting the sign-in secret lets anyone with a NEXORA account make a workspace, whatever `OMNIFLOW_SIGNUP` says, so read the
+open sign-up notes in [security.md](security.md) first.
+
+## How plans arrive
+
+- **Push.** Core calls `POST /api/internal/org-plan` when a subscription changes and on a schedule. The request is signed:
+  `X-Nexora-Signature = hex(HMAC-SHA256(secret, "<X-Nexora-Timestamp>.<body>"))`, valid for 5 minutes. An update with an
+  older `as_of` than the one already applied is ignored.
+- **Pull.** Every `NEXORA_PLAN_SYNC_MINUTES` (and shortly after start) OmniFlow reads Core's full list, which heals a missed
+  push. An organisation no longer on the list goes to Free. If Core cannot be read, the last known plans stay.
+
+Plans are stored per organisation id, so one bought before the first sign-in applies when it happens. Every change is written
+to the workspace's audit log as `billing.plan-changed`.
+
+## Sign-in
+
+`https://account.onenexora.com/sso/omniflow` sends a signed-in NEXORA user to `GET /v1/auth/nexora` with a token that lives two
+minutes and works once. It names the person, their organisation and their role: an organisation administrator becomes `admin`
+and `approver`, anyone else `viewer`. A workspace administrator can grant other roles in OmniFlow; they stay until the
+person's NEXORA role changes. Password accounts are never matched by email.
+
+A session lasts `OMNIFLOW_SESSION_TTL_HOURS`. Removing someone from the NEXORA organisation stops new sign-ins, not a session
+already open: disable them under **Users & keys** to end it at once.

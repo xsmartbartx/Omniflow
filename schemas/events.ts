@@ -71,6 +71,7 @@ export const EVENT_CATALOGUE = {
   'auth.account-deleted': { run: false, required: ['userId'] },
   'auth.apikey-created': { run: false, required: ['keyId'] },
   'auth.apikey-revoked': { run: false, required: ['keyId'] },
+  'billing.plan-changed': { run: false, required: ['plan'] },
   // ---- capabilities
   'capability.killed': { run: false, required: ['capability'] },
   'capability.revived': { run: false, required: ['capability'] },

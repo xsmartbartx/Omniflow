@@ -132,6 +132,22 @@ function resolveMode(env: Env, environment: EnvironmentName): 'standalone' | 'ne
   return mode;
 }
 
+/** A secret shared with NEXORA. Unset turns its feature off; one short enough to guess is refused. */
+function sharedSecret(env: Env, name: string): string | undefined {
+  const value = env[name]?.trim();
+  if (value !== undefined && value.length < 32) fail(name, 'must be at least 32 characters (openssl rand -base64 48)');
+  return value;
+}
+
+/** An https address without a trailing slash; plain http only for a server on this machine. */
+function serviceUrl(env: Env, name: string, fallback: string): string {
+  const value = (env[name] ?? fallback).trim().replace(/\/+$/, '');
+  const url = URL.canParse(value) ? new URL(value) : undefined;
+  const local = url?.protocol === 'http:' && ['localhost', '127.0.0.1'].includes(url.hostname);
+  if (url?.protocol !== 'https:' && !local) fail(name, 'must be an https:// address');
+  return value;
+}
+
 /**
  * Load configuration from the environment and fail fast on anything malformed. The master key is
  * taken from `OMNIFLOW_MASTER_KEY`; if it is not set, one is generated once and stored (mode 0600)
@@ -181,32 +197,24 @@ export function loadConfig(
     fail('OMNIFLOW_RUN_WEBHOOKS', (e as Error).message);
   }
 
-  const billingEnabled = bool(env, 'OMNIFLOW_BILLING_ENABLED', false);
-  const stripeSecretKey = env.OMNIFLOW_STRIPE_SECRET_KEY?.trim();
-  const stripeWebhookSecret = env.OMNIFLOW_STRIPE_WEBHOOK_SECRET?.trim();
-  const stripePricePro = env.OMNIFLOW_STRIPE_PRICE_PRO?.trim();
-  const stripePriceTeam = env.OMNIFLOW_STRIPE_PRICE_TEAM?.trim();
-  if (stripeSecretKey && !/^(sk_test_|rk_test_)/.test(stripeSecretKey))
-    fail('OMNIFLOW_STRIPE_SECRET_KEY', 'must be a test-mode key (sk_test_ or rk_test_); live-mode keys are refused');
-  if (stripeWebhookSecret && !stripeWebhookSecret.startsWith('whsec_'))
-    fail('OMNIFLOW_STRIPE_WEBHOOK_SECRET', 'must be a Stripe webhook signing secret (whsec_...)');
-  if (stripePricePro && !/^price_[A-Za-z0-9]+$/.test(stripePricePro))
-    fail('OMNIFLOW_STRIPE_PRICE_PRO', 'must be a Stripe Price ID (price_...) from your test-mode account');
-  if (stripePriceTeam && !/^price_[A-Za-z0-9]+$/.test(stripePriceTeam))
-    fail('OMNIFLOW_STRIPE_PRICE_TEAM', 'must be a Stripe Price ID (price_...) from your test-mode account');
+  const retired = Object.keys(env).filter((k) => k.startsWith('OMNIFLOW') && k.includes('_STRIPE_'));
+  if (retired.length)
+    process.emitWarning(`${retired.join(', ')} ignored: plans are bought in the NEXORA Console. Remove them.`);
+  const syncSecret = sharedSecret(env, 'NEXORA_SYNC_SECRET');
+  const ssoSecret = sharedSecret(env, 'OMNIFLOW_NEXORA_SSO_SECRET');
   const billing: Config['billing'] = {
-    enabled: billingEnabled,
-    ...(stripeSecretKey ? { secretKey: stripeSecretKey } : {}),
-    ...(stripeWebhookSecret ? { webhookSecret: stripeWebhookSecret } : {}),
-    ...(stripePricePro ? { pricePro: stripePricePro } : {}),
-    ...(stripePriceTeam ? { priceTeam: stripePriceTeam } : {}),
+    enabled: bool(env, 'OMNIFLOW_BILLING_ENABLED', false) || syncSecret !== undefined,
+    ...(syncSecret ? { syncSecret } : {}),
+    coreUrl: serviceUrl(env, 'NEXORA_API_URL', 'https://api.onenexora.com'),
+    consoleUrl: serviceUrl(env, 'NEXORA_CONSOLE_URL', 'https://console.onenexora.com'),
+    syncMinutes: int(env, 'NEXORA_PLAN_SYNC_MINUTES', 60, 5, 24 * 60),
   };
 
   const mode = resolveMode(env, environment);
-  if (billing.enabled && mode === 'nexora')
+  if (mode === 'nexora' && (billing.enabled || ssoSecret))
     fail(
-      'OMNIFLOW_BILLING_ENABLED',
-      'Stripe Billing is supported in standalone mode; NEXORA tenants use their Core entitlement provider',
+      'OMNIFLOW_MODE',
+      'must be standalone when OMNIFLOW_BILLING_ENABLED, NEXORA_SYNC_SECRET or OMNIFLOW_NEXORA_SSO_SECRET is set; nexora mode has its own sign-in and entitlements',
     );
 
   return {
@@ -247,6 +255,14 @@ export function loadConfig(
     version: opts.version ?? '1.0.0',
     mode,
     billing,
+    ...(ssoSecret
+      ? {
+          nexoraSignIn: {
+            secret: ssoSecret,
+            url: serviceUrl(env, 'OMNIFLOW_NEXORA_SIGN_IN_URL', 'https://account.onenexora.com/sso/omniflow'),
+          },
+        }
+      : {}),
     runWebhooks,
     nexora: {
       core: 'fake',

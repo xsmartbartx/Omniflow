@@ -88,21 +88,6 @@ describe('deleting a self-serve account', () => {
       expect(api.app.state.identity.getTenant('default')).toBeDefined();
     }));
 
-  it('waits until a paid subscription is cancelled', () =>
-    withApi(async (api) => {
-      const { tenant, client } = await signUp(api, 'paying@example.com');
-      api.app.state.db.run(
-        `INSERT INTO billing_accounts (tenant_id, stripe_customer_id, stripe_subscription_id, plan, status, updated_at)
-         VALUES (?, 'cus_test', 'sub_test', 'pro', 'active', ?)`,
-        [tenant, new Date().toISOString()],
-      );
-      const res = await client.post('/v1/auth/delete-account', { password: PASSWORD });
-      expect(res.status).toBe(409);
-      expect(api.app.state.identity.getTenant(tenant)).toBeDefined();
-      api.app.state.db.run("UPDATE billing_accounts SET status = 'canceled' WHERE tenant_id = ?", [tenant]);
-      expect((await client.post('/v1/auth/delete-account', { password: PASSWORD })).status).toBe(200);
-    }));
-
   it('leaves published versions and plans undeletable while their tenant exists', () =>
     withApi(async (api) => {
       const { tenant, client } = await signUp(api, 'keeper@example.com');

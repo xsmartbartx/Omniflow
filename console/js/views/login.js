@@ -5,8 +5,26 @@ import { button, card, errorBox, field, input, notice, toast } from '../ui.js';
 const loginShell = (...children) =>
   h('div', { class: 'login' }, h('div', { class: 'login-card' }, card(null, ...children)));
 
+/** Why a NEXORA sign-in link was refused, by the code the server sends back. Unknown codes get the first text. */
+const NEXORA_ERRORS = {
+  link: 'That NEXORA sign-in link is not valid or has expired. Try again.',
+  used: 'That NEXORA sign-in link was already used. Try again.',
+  conflict: 'Someone else in this workspace already uses your email address. Ask a workspace administrator for help.',
+  disabled: 'Your access to this workspace is turned off. Ask a workspace administrator for help.',
+};
+
+export const nexoraErrorText = (code) =>
+  Object.hasOwn(NEXORA_ERRORS, code) ? NEXORA_ERRORS[code] : NEXORA_ERRORS.link;
+
 /** Sign-in screen. Returns a node; calls onSignedIn() after the session cookie is set. */
-export default function login({ onSignedIn, signup = false, passwordReset = false, confirmLink = false }) {
+export default function login({
+  onSignedIn,
+  signup = false,
+  passwordReset = false,
+  confirmLink = false,
+  nexoraUrl,
+  nexoraError,
+}) {
   const email = input({
     type: 'email',
     name: 'email',
@@ -47,6 +65,8 @@ export default function login({ onSignedIn, signup = false, passwordReset = fals
       { class: 'stack' },
       h('div', { class: 'brand' }, h('img', { src: '/favicon.svg', alt: '', width: 30, height: 30 }), 'OmniFlow'),
       h('p', { class: 'muted' }, 'Sign in to run workflows you can explain.'),
+      nexoraError ? notice('bad', nexoraErrorText(nexoraError)) : null,
+      nexoraUrl ? h('a', { class: 'btn', href: nexoraUrl }, 'Continue with NEXORA') : null,
       form,
     ),
   );

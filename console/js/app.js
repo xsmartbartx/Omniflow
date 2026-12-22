@@ -251,7 +251,8 @@ async function showLogin() {
   document.title = `${title} · OmniFlow`;
 }
 
-const hashToken = (hash) => new URLSearchParams(hash.split('?')[1] ?? '').get('token') ?? '';
+const hashParam = (hash, name) => new URLSearchParams(hash.split('?')[1] ?? '').get(name) ?? '';
+const hashToken = (hash) => hashParam(hash, 'token');
 
 /** The signed-out screens reached by address, when the server has the feature on: sign-up, and the emailed-link steps. */
 const SIGNED_OUT_SCREENS = [
@@ -300,6 +301,8 @@ function loginScreen(mod, info = {}) {
       signup: Boolean(info.signup),
       passwordReset: Boolean(info.passwordReset),
       confirmLink: Boolean(info.signupVerifyEmail),
+      nexoraUrl: info.nexoraSignInUrl,
+      nexoraError: hash.startsWith('#/login') ? hashParam(hash, 'nexora_error') : '',
     }),
     title: 'Sign in',
   };
@@ -319,6 +322,9 @@ async function start() {
     return;
   }
   boot();
+  // A refused NEXORA link leaves the session that was already open: say so instead of showing it silently.
+  const nexoraError = location.hash.startsWith('#/login') ? hashParam(location.hash, 'nexora_error') : '';
+  if (nexoraError) toast((await import('./views/login.js')).nexoraErrorText(nexoraError), 'bad');
   if (['#/login', '#/signup'].some((h) => location.hash.startsWith(h)) || !location.hash) location.hash = '#/dashboard';
   void renderRoute();
 }

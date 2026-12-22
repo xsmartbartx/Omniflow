@@ -33,6 +33,16 @@ export interface EntitlementRow {
   expiresAt: string;
 }
 
+/** The plan NEXORA Core last gave an organisation (migration 8). Stored even before the organisation's first sign-in. */
+export interface CorePlan {
+  orgId: string;
+  plan: string;
+  /** When Core knew this, in unix seconds. An older update never replaces a newer one. */
+  asOf: number;
+  currentPeriodEnd: number | null;
+  complimentary: boolean;
+}
+
 export interface OutboxItem {
   id: string;
   tenant: string;
@@ -139,6 +149,59 @@ export class NexoraStore {
   }
   setStatus(orgId: string, status: NexoraOrgStatus): void {
     this.db.run('UPDATE nexora_orgs SET status = ?, updated_at = ? WHERE org_id = ?', [status, this.now(), orgId]);
+  }
+
+  // ---- plans from Core
+  getCorePlan(orgId: string): CorePlan | undefined {
+    const r = this.db.get<{
+      org_id: string;
+      plan: string;
+      as_of: number;
+      current_period_end: number | null;
+      complimentary: number;
+    }>('SELECT * FROM core_plans WHERE org_id = ?', [orgId]);
+    return r
+      ? {
+          orgId: r.org_id,
+          plan: r.plan,
+          asOf: r.as_of,
+          currentPeriodEnd: r.current_period_end,
+          complimentary: r.complimentary === 1,
+        }
+      : undefined;
+  }
+  /** Returns false, changing nothing, when a newer plan is already stored. */
+  putCorePlan(p: CorePlan): boolean {
+    const r = this.db.run(
+      `INSERT INTO core_plans (org_id, plan, as_of, current_period_end, complimentary, updated_at)
+       VALUES (?, ?, ?, ?, ?, ?)
+       ON CONFLICT (org_id) DO UPDATE SET plan = excluded.plan, as_of = excluded.as_of,
+         current_period_end = excluded.current_period_end, complimentary = excluded.complimentary,
+         updated_at = excluded.updated_at
+       WHERE core_plans.as_of <= excluded.as_of`,
+      [p.orgId, p.plan, p.asOf, p.currentPeriodEnd, p.complimentary ? 1 : 0, this.now()],
+    );
+    return r.changes > 0;
+  }
+  paidCorePlanOrgs(): string[] {
+    return this.db.all<{ org_id: string }>("SELECT org_id FROM core_plans WHERE plan <> 'free'").map((r) => r.org_id);
+  }
+
+  confirmFreeCorePlans(asOf: number): void {
+    this.db.run("UPDATE core_plans SET as_of = ?, updated_at = ? WHERE plan = 'free' AND as_of < ?", [
+      asOf,
+      this.now(),
+      asOf,
+    ]);
+  }
+
+  // ---- one-time sign-in tokens
+  /** Use up a NEXORA sign-in token. False when it was already used. Expired ones are forgotten on the way. */
+  useSignInToken(jti: string, expiresAt: string): boolean {
+    this.db.run('DELETE FROM nexora_sign_ins WHERE expires_at < ?', [this.now()]);
+    return (
+      this.db.run('INSERT OR IGNORE INTO nexora_sign_ins (jti, expires_at) VALUES (?, ?)', [jti, expiresAt]).changes > 0
+    );
   }
 
   // ---- identities

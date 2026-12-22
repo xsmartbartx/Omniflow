@@ -1,68 +1,47 @@
 import * as api from '../api.js';
-import { clear, h } from '../dom.js';
-import { badge, button, card, errorBox, notice, pageHeader } from '../ui.js';
+import { h } from '../dom.js';
+import { badge, card, errorBox, notice, pageHeader } from '../ui.js';
 
 const money = (amount) =>
   new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD', maximumFractionDigits: 0 }).format(amount);
 const prettyDate = (value) => (value ? new Date(value).toLocaleDateString() : '—');
 
-export default async function billing(ctx) {
-  let data;
-  try {
-    data = await api.get('/v1/billing');
-  } catch (error) {
-    return h('div', {}, pageHeader('Plans & billing'), errorBox(error));
-  }
-
-  const feedback = h('div');
-  const startCheckout = async (plan) => {
-    clear(feedback);
-    try {
-      const result = await api.post('/v1/billing/checkout', { plan });
-      if (!result?.url) throw new Error('Stripe did not return a Checkout URL.');
-      window.location.assign(result.url);
-    } catch (error) {
-      feedback.append(errorBox(error));
-    }
-  };
-  const openPortal = async () => {
-    clear(feedback);
-    try {
-      const result = await api.post('/v1/billing/portal');
-      if (!result?.url) throw new Error('Stripe did not return a Customer Portal URL.');
-      window.location.assign(result.url);
-    } catch (error) {
-      feedback.append(errorBox(error));
-    }
-  };
-
-  if (ctx.query.checkout === 'success') {
-    feedback.append(
-      notice(
-        'info',
-        'Checkout returned successfully. Subscription access updates after Stripe sends a verified webhook; refresh in a moment if the plan has not changed.',
-      ),
+/** What the plan is tied to and where to change it: nothing is bought in OmniFlow itself. */
+function planAction(data) {
+  if (data.linked) {
+    return h(
+      'a',
+      { class: 'btn btn-primary', href: data.manageUrl, target: '_blank', rel: 'noopener noreferrer' },
+      data.plan.id === 'free' ? 'Upgrade in NEXORA' : 'Manage plan in NEXORA',
     );
-  } else if (ctx.query.checkout === 'cancelled') {
-    feedback.append(notice('info', 'Checkout was cancelled. Your current plan has not been changed.'));
   }
+  return h(
+    'div',
+    {},
+    h(
+      'p',
+      { class: 'muted' },
+      'Paid plans belong to a NEXORA organisation. Continue with NEXORA to work in your organisation’s own workspace; what you built here stays in this one.',
+    ),
+    data.signInUrl ? h('a', { class: 'btn btn-primary', href: data.signInUrl }, 'Continue with NEXORA') : null,
+  );
+}
 
-  const currentPlan = data.plan;
-  const used = data.usage.used;
-  const limit = data.usage.limit;
+function currentPlan(data) {
+  const { used, limit } = data.usage;
   const percent = Math.min(100, Math.round((used / Math.max(1, limit)) * 100));
-  const usageBlock = card(
-    'Current subscription',
+  return card(
+    'Current plan',
     h(
       'div',
       { class: 'billing-current' },
       h(
         'div',
         { class: 'billing-current-title' },
-        h('strong', {}, currentPlan.name),
-        badge(data.status, data.status === 'active' || data.status === 'trialing' ? 'good' : 'neutral'),
+        h('strong', {}, data.plan.name),
+        data.complimentary ? badge('complimentary', 'good') : null,
       ),
-      h('p', { class: 'muted' }, currentPlan.summary),
+      h('p', { class: 'muted' }, data.plan.summary),
       h(
         'div',
         { class: 'billing-usage-line' },
@@ -77,75 +56,71 @@ export default async function billing(ctx) {
           'aria-label': 'Workflow runs used this month',
           'aria-valuemin': 0,
           'aria-valuemax': limit,
-          'aria-valuenow': used,
+          'aria-valuenow': Math.min(used, limit),
         },
         h('span', { style: { width: `${percent}%` } }),
       ),
       h(
         'div',
         { class: 'billing-usage-meta' },
-        h('span', {}, `${Math.max(0, limit - used).toLocaleString()} remaining`),
+        h('span', {}, `${data.usage.remaining.toLocaleString()} remaining`),
         h('span', { class: 'muted' }, `Resets ${prettyDate(data.usage.period.end)}`),
       ),
-      data.subscription.currentPeriodEnd
-        ? h(
-            'p',
-            { class: 'muted' },
-            `Subscription period ends ${prettyDate(data.subscription.currentPeriodEnd)}${data.subscription.cancelAtPeriodEnd ? ' (cancellation scheduled)' : ''}.`,
-          )
+      data.currentPeriodEnd
+        ? h('p', { class: 'muted' }, `Billing period ends ${prettyDate(data.currentPeriodEnd)}.`)
         : null,
-      data.subscription.hasCustomer ? button('Manage billing', { kind: 'secondary', onClick: openPortal }) : null,
+      planAction(data),
     ),
   );
+}
 
-  const planCards = data.plans.map((plan) => {
-    const detail = h(
+const planCard = (plan) =>
+  card(
+    plan.name,
+    h(
       'div',
       { class: 'billing-plan-body' },
       h(
         'div',
         { class: 'billing-plan-price' },
-        plan.monthlyUsd === 0 ? '$0' : money(plan.monthlyUsd),
+        money(plan.monthlyUsd),
         h('span', { class: 'muted' }, plan.monthlyUsd === 0 ? ' forever' : ' / month'),
       ),
       h('p', { class: 'muted' }, plan.summary),
       h('p', {}, h('strong', {}, plan.monthlyRunLimit.toLocaleString()), ' workflow runs / month'),
       h('ul', { class: 'billing-features' }, ...plan.features.map((feature) => h('li', {}, feature))),
-      plan.current
-        ? badge('Current plan', 'good')
-        : plan.id === 'free'
-          ? h('span', { class: 'muted' }, 'No payment required')
-          : button(`Choose ${plan.name}`, {
-              kind: plan.id === 'pro' ? 'primary' : 'secondary',
-              disabled: !plan.checkoutAvailable || !data.enabled,
-              onClick: () => startCheckout(plan.id),
-            }),
-      plan.id !== 'free' && (!plan.checkoutAvailable || !data.enabled)
-        ? h(
-            'p',
-            { class: 'muted billing-config-note' },
-            'Checkout is unavailable until test-mode Stripe Price IDs and billing settings are configured.',
-          )
-        : null,
-    );
-    return card(plan.name, detail);
-  });
+      plan.current ? badge('Current plan', 'good') : null,
+    ),
+  );
 
+export default async function billing() {
+  let data;
+  try {
+    data = await api.get('/v1/billing');
+  } catch (error) {
+    return h('div', {}, pageHeader('Plans & billing'), errorBox(error));
+  }
+  if (!data.metered) {
+    return h(
+      'div',
+      {},
+      pageHeader('Plans & billing'),
+      notice(
+        'info',
+        data.enabled
+          ? 'This is the operator’s own workspace. It is not on a plan and has no run limit.'
+          : 'Plans are turned off on this server, so workflow runs are not limited.',
+      ),
+    );
+  }
   return h(
     'div',
     {},
     pageHeader('Plans & billing'),
-    feedback,
-    !data.enabled
-      ? notice(
-          'warn',
-          'Billing is currently disabled. Configure OMNIFLOW_BILLING_ENABLED=true and Stripe test-mode settings to exercise Checkout.',
-        )
-      : null,
     h(
       'div',
       { class: 'grid grid-2 billing-summary-grid' },
-      usageBlock,
+      currentPlan(data),
       card(
         'Usage policy',
         h(
@@ -159,12 +134,12 @@ export default async function billing(ctx) {
           h(
             'p',
             { class: 'muted' },
-            'A run is not granted extra quota by visiting the Checkout success page. Verified Stripe webhooks update subscription entitlements.',
+            'Plans are bought, changed and cancelled in the NEXORA Console. A change usually reaches this page within a minute.',
           ),
         ),
       ),
     ),
-    h('h2', { class: 'billing-section-title' }, 'Choose a plan'),
-    h('div', { class: 'grid grid-3 billing-plans' }, ...planCards),
+    h('h2', { class: 'billing-section-title' }, 'Plans'),
+    h('div', { class: 'grid grid-3 billing-plans' }, ...data.plans.map(planCard)),
   );
 }
