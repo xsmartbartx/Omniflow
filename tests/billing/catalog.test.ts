@@ -10,6 +10,15 @@ describe('billing plan ladder', () => {
     ]);
   });
 
+  it('promises paid plans only more runs, the one thing the code enforces', () => {
+    for (const p of [BILLING_PLANS.pro, BILLING_PLANS.team])
+      expect(p.features).toEqual([
+        `${p.monthlyRunLimit.toLocaleString('en-US')} workflow runs per calendar month`,
+        'Every feature in Free',
+        'Billing in the NEXORA Console',
+      ]);
+  });
+
   it('knows only its own plan ids', () => {
     expect(['free', 'pro', 'team'].every(isPlanId)).toBe(true);
     expect(['enterprise', 'toString', '', null, 1].some(isPlanId)).toBe(false);
