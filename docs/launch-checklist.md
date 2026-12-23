@@ -29,24 +29,33 @@ shows the organisation's plan. Then delete the old `omniflow-billing-test` webho
 ## 3. Confirm the prices (you)
 
 Free $0 / 25 runs, Pro $19 / 500, Team $49 / 2,500 are live in NEXORA's catalog. To change one, change it there and in
-`billing/catalog.ts`. The pricing page on the product site still says "to be announced".
+`billing/catalog.ts`. The product site's
+pricing page (`site/pricing.html`) and `onenexora.com/pricing` show the same three plans; change them together.
 
 ## 4. The name and the legal pages (you, with a lawyer)
 
 Hand over [`lawyer-brief.md`](lawyer-brief.md). When counsel has cleared a name, a rename is one pass over the code (the earlier
 rename to Constans, and its revert, are the playbook). When the privacy and terms pages are final, publish them, name the selling
-company, and point sign-up at them so acceptance is required and recorded:
+company, and point email sign-up at them so acceptance is required and recorded. "Continue with NEXORA" does not ask for this
+acceptance, so ask counsel whether agreeing to NEXORA's own terms at registration is enough:
 
 ```
 OMNIFLOW_SIGNUP_TERMS_URL=https://www.omniflow.onenexora.com/terms.html
 OMNIFLOW_SIGNUP_PRIVACY_URL=https://www.omniflow.onenexora.com/privacy.html
 ```
 
-## 5. Open sign-up (you, after 2 to 4)
+## 5. Open the public beta (you, after 2 to 4)
 
-Read the open sign-up notes in [`security.md`](security.md) first: set `OMNIFLOW_SMTP_URL` and `OMNIFLOW_SIGNUP_VERIFY_EMAIL=true` so emails are verified, and remember that new accounts use the host's compute.
-Then set `OMNIFLOW_SIGNUP=true` (and keep `OMNIFLOW_SIGNUP_MAX_TENANTS` modest) and restart. Point the product site's call to
-action at `https://omniflow.onenexora.com/#/signup`.
+Registration is **Continue with NEXORA**: any NEXORA account gets a workspace for its organisation at
+`https://account.onenexora.com/sso/omniflow`, which is where every "Start free" button on the product site goes. It works as soon
+as the two secrets of step 2 are set, and `OMNIFLOW_SIGNUP_MAX_TENANTS` does not cap it. Read the sign-in notes in
+[`security.md`](security.md) first: new workspaces use the host's compute.
+
+**Do not publish the beta before a trademark lawyer has cleared the name (step 4).** Then, in this order: set the secrets, deploy
+the product site from this repository, and deploy NEXORA with OmniFlow listed as a public beta product.
+
+Email sign-up stays off (`OMNIFLOW_SIGNUP=false`). To open it later, set `OMNIFLOW_SMTP_URL` and
+`OMNIFLOW_SIGNUP_VERIFY_EMAIL=true` first and keep `OMNIFLOW_SIGNUP_MAX_TENANTS` modest.
 
 ## 6. NEXORA mode (blocked on NEXORA)
 

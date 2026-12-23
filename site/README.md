@@ -12,8 +12,8 @@ docker build -t omniflow-site site     # image: Caddy + headers
 
 ## Honesty rules (kept on purpose)
 
-No testimonials, customer logos or user counts until real users agree to be quoted. Status says "in development".
-Plan allowances are a proposal; prices read "to be announced". The "not built yet" lists must match `replica/parity.md`.
+No testimonials, customer logos or user counts until real users agree to be quoted. Status says "public beta".
+Plans and prices must match `billing/catalog.ts` and [`docs/billing.md`](../docs/billing.md). The "not built yet" lists must match `replica/parity.md`.
 
 ## Deploying it
 
@@ -31,11 +31,10 @@ for the real product domain when you pick one. The header's "Sign in" link goes 
 ## Before this goes live (owner decisions)
 
 1. **Domain** for the product site (for example `omniflow.<yours>`); set `SITE_ADDRESS` and add `sitemap.xml` / canonical URLs.
-2. **Call to action:** every "Request early access" and "Contact NEXORA" button opens `https://onenexora.com/company#contact`,
-   the contact section NEXORA's own "Get started" button uses (it says to email for partnership or early access).
-   Replace it with a dedicated sign-up or form URL once there is one; it is the `EARLY` constant in the generator, and
-   the same link appears in the four `.html` pages.
-3. **Name:** the site uses *OmniFlow* (the chosen name); run the trademark search first (see `replica/brand.md`).
+2. **Call to action:** every "Start free" button opens `https://account.onenexora.com/sso/omniflow`, which needs
+   `OMNIFLOW_NEXORA_SSO_SECRET` here and `OMNIFLOW_SSO_SECRET` in NEXORA's account app. "Contact NEXORA" on the security page
+   opens `https://onenexora.com/company#contact`.
+3. **Name:** the site uses *OmniFlow* (the chosen name); a trademark lawyer must clear it before the beta is published (see `replica/brand.md`).
 4. **Legal pages** (terms, privacy) are NEXORA drafts awaiting a lawyer and are not generated here.
 
 ## Redirect from NEXORA (done in the NEXORA repo, not here)
