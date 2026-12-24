@@ -1071,3 +1071,33 @@ figure.window {
 .prose .list {
   margin-top: 0.75rem;
 }
+.legal-text h2 {
+  font-size: 1.375rem;
+  letter-spacing: -0.01em;
+}
+/* the tables fit a phone, so nobody has to scroll them sideways */
+.legal-text table {
+  min-width: 0;
+}
+.legal-text .table-wrap th,
+.legal-text .table-wrap td {
+  padding: 0.7rem 0.85rem;
+  vertical-align: top;
+}
+.legal-text ul {
+  margin-top: 0.75rem;
+  padding-left: 1.25rem;
+  color: var(--muted-foreground);
+}
+.legal-text li + li {
+  margin-top: 0.5rem;
+}
+.legal-text b {
+  color: var(--foreground);
+}
+.legal-text a {
+  text-decoration: underline;
+}
+.legal-text .table-wrap {
+  margin-top: 1rem;
+}

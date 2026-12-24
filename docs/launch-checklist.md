@@ -35,8 +35,9 @@ pricing page (`site/pricing.html`) and `onenexora.com/pricing` show the same thr
 ## 4. The name and the legal pages (you, with a lawyer)
 
 Hand over [`lawyer-brief.md`](lawyer-brief.md). When counsel has cleared a name, a rename is one pass over the code (the earlier
-rename to Constans, and its revert, are the playbook). When the privacy and terms pages are final, publish them, name the selling
-company, and point email sign-up at them so acceptance is required and recorded:
+rename to Constans, and its revert, are the playbook).
+
+The owner approved the [terms](../site/terms.html) and the [privacy policy](../site/privacy.html) on 2026-12-24. Before opening email sign-up, point it at them so acceptance is required and recorded:
 
 ```
 OMNIFLOW_SIGNUP_TERMS_URL=https://www.omniflow.onenexora.com/terms.html
@@ -44,8 +45,9 @@ OMNIFLOW_SIGNUP_PRIVACY_URL=https://www.omniflow.onenexora.com/privacy.html
 ```
 
 "Continue with NEXORA" asks for the same acceptance without any setting, and links to those two pages. `TERMS_VERSION` in
-`gateway/terms.ts` must be the date on the published terms. Deploy the app and publish the pages together, so nobody accepts a
-version they were not shown. For every later change of the terms, change the date in both places: everyone is then asked again.
+`gateway/terms.ts` must be the effective date on both pages; a test checks it. Deploy the app and publish the pages together, so nobody accepts a
+version they were not shown. For every later change of the terms, change the date in all three places: everyone is then asked again. The terms promise at
+least 14 days' notice before a change applies.
 Requests to delete a workspace: [`operations.md`](operations.md#deleting-a-workspace).
 
 ## 5. Open the public beta (you, after 2 to 4)

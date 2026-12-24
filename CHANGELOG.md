@@ -23,6 +23,8 @@ All notable changes to OmniFlow are recorded here. The format follows
 
 ### Changed
 
+- The product site has its Terms of Service and Privacy Policy in place of the drafts, and no longer offers running OmniFlow
+  yourself: that needs written permission.
 - `omniflow admin verify-audit`, `doctor` and `restore` also check the audit chains of deleted workspaces.
 - The product site shows the public beta: the Free, Pro and Team plans with their prices, and "Start free" through a NEXORA
   account.

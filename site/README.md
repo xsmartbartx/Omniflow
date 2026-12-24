@@ -1,7 +1,7 @@
 # OmniFlow product site
 
 A standalone, build-less static site for OmniFlow, the way Azure sits under Microsoft: its own site and identity, with a
-"NEXORA" family strip linking back to the platform. Four pages (home, platform, security, pricing), one stylesheet, one
+"NEXORA" family strip linking back to the platform. Six pages (home, platform, security, pricing, terms, privacy), one stylesheet, one
 small script (theme toggle). No frameworks, no external requests, no inline scripts or styles, so a strict CSP works.
 
 ```bash
@@ -35,7 +35,8 @@ for the real product domain when you pick one. The header's "Sign in" link goes 
    `OMNIFLOW_NEXORA_SSO_SECRET` here and `OMNIFLOW_SSO_SECRET` in NEXORA's account app. "Contact NEXORA" on the security page
    opens `https://onenexora.com/company#contact`.
 3. **Name:** the site uses *OmniFlow* (the chosen name); a trademark lawyer must clear it before the beta is published (see `replica/brand.md`).
-4. **Legal pages** (terms, privacy) are NEXORA drafts awaiting a lawyer and are not generated here.
+4. **Legal pages** (terms, privacy): the owner approved the texts on 2026-12-24. Their effective date must equal `TERMS_VERSION` in
+   `gateway/terms.ts`, so deploy the site and the app together (a test compares them).
 
 ## Redirect from NEXORA (done in the NEXORA repo, not here)
 
