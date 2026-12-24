@@ -13,11 +13,17 @@ All notable changes to OmniFlow are recorded here. The format follows
 - **Continue with NEXORA** (`OMNIFLOW_NEXORA_SSO_SECRET`): sign in with a NEXORA account and work in the organisation's own
   workspace, on the plan it bought. A sign-in completes only in the browser that started it, so NEXORA's account app must
   pass `state` through. See [Plans and billing](docs/billing.md).
+- **Accepting the terms**: someone who signs in with NEXORA accepts the current Terms of Service and confirms having read the
+  Privacy Policy before using the workspace. Until then the API answers `403 TERMS_NOT_ACCEPTED`. API keys and password accounts are
+  not asked. See [Security](docs/security.md).
+- `omniflow admin delete-workspace`: erase a customer's workspace on request. It shows what it would erase until `--confirm`
+  repeats the workspace id. See [Operations](docs/operations.md#deleting-a-workspace).
 - `X-RateLimit-Limit`, `-Remaining` and `-Reset` headers on authenticated API responses.
 - Wildcard (`*`) workflow search and a last-run filter in the console.
 
 ### Changed
 
+- `omniflow admin verify-audit`, `doctor` and `restore` also check the audit chains of deleted workspaces.
 - The product site shows the public beta: the Free, Pro and Team plans with their prices, and "Start free" through a NEXORA
   account.
 

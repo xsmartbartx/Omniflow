@@ -28,6 +28,7 @@ import { openState, type State, stateOptionsFor } from '../../state/index.ts';
 import { flag, flagAll, has, UsageError } from '../args.ts';
 import { type CliContext, emit } from '../context.ts';
 import { table } from '../format.ts';
+import { deleteWorkspace } from './delete-workspace.ts';
 
 /**
  * Operator commands that act directly on a data directory (`OMNIFLOW_DATA_DIR`) — the break-glass
@@ -76,7 +77,7 @@ export async function adminCommand(ctx: CliContext): Promise<number> {
   const sub = ctx.args.positionals[1];
   if (!sub)
     throw new UsageError(
-      'Usage: omniflow admin <create-user|reset-password|create-api-key|list-users|verify-audit|backup|restore|prune|doctor|rotate-master-key>',
+      'Usage: omniflow admin <create-user|reset-password|create-api-key|list-users|verify-audit|backup|restore|prune|delete-workspace|doctor|rotate-master-key>',
     );
 
   // Restore may target a fresh, empty data directory, so it cannot require an existing database.
@@ -99,6 +100,8 @@ export async function adminCommand(ctx: CliContext): Promise<number> {
         return backupDb(ctx, env);
       case 'prune':
         return prune(ctx, env);
+      case 'delete-workspace':
+        return await deleteWorkspace(ctx, env.state);
       case 'doctor':
         return doctor(ctx, env);
       case 'rotate-master-key':
@@ -257,12 +260,12 @@ function verifyAudit(ctx: CliContext, env: AdminEnv): number {
   const s = ctx.style;
   const bad: Array<{ tenant: string; brokenAtSeq?: number; reason?: string }> = [];
   let checked = 0;
-  for (const t of state.identity.listTenants()) {
-    const r = state.events.verify(t.id);
+  for (const tenant of state.events.tenants()) {
+    const r = state.events.verify(tenant);
     checked += r.checked;
     if (!r.ok)
       bad.push({
-        tenant: t.id,
+        tenant,
         ...(r.brokenAtSeq !== undefined ? { brokenAtSeq: r.brokenAtSeq } : {}),
         ...(r.reason ? { reason: r.reason } : {}),
       });
@@ -388,10 +391,10 @@ function checkDatabase(add: Add, state: State): void {
 function checkAuditChain(add: Add, state: State): void {
   let chained = 0;
   const broken: string[] = [];
-  for (const t of state.identity.listTenants()) {
-    const v = state.events.verify(t.id);
+  for (const tenant of state.events.tenants()) {
+    const v = state.events.verify(tenant);
     chained += v.checked;
-    if (!v.ok) broken.push(`${t.id} at event ${v.brokenAtSeq}`);
+    if (!v.ok) broken.push(`${tenant} at event ${v.brokenAtSeq}`);
   }
   add(
     broken.length ? 'fail' : 'ok',
@@ -544,11 +547,11 @@ function restore(ctx: CliContext): number {
     try {
       const ok = state.db.get<{ integrity_check: string }>('PRAGMA integrity_check')?.integrity_check;
       if (ok !== 'ok') throw new UsageError(`The backup is damaged (integrity_check: ${ok})`);
-      for (const t of state.identity.listTenants()) {
-        const v = state.events.verify(t.id);
+      for (const tenant of state.events.tenants()) {
+        const v = state.events.verify(tenant);
         if (!v.ok)
           throw new UsageError(
-            `The backup's audit log for tenant '${t.id}' fails verification at event ${v.brokenAtSeq}: ${v.reason}. Refusing to restore it.`,
+            `The backup's audit log for tenant '${tenant}' fails verification at event ${v.brokenAtSeq}: ${v.reason}. Refusing to restore it.`,
           );
       }
     } finally {

@@ -308,6 +308,23 @@ function loginScreen(mod, info = {}) {
   };
 }
 
+/** Nothing else works until the terms are accepted. The address stays, so the person lands where they were going. */
+async function showTerms(me) {
+  runCleanups();
+  clearInterval(badgeTimer);
+  shellParts = undefined;
+  const mod = await import('./views/login.js');
+  const node = mod.acceptTerms({
+    terms: me.termsToAccept,
+    email: me.user?.email ?? me.principal.name,
+    onAccepted: start,
+    onSignOut: signOut,
+  });
+  clear(root).append(node);
+  document.title = 'Accept the terms · OmniFlow';
+  node.querySelector('h2')?.focus();
+}
+
 async function start() {
   try {
     await loadSession();
@@ -316,6 +333,7 @@ async function start() {
     clear(root).append(errorBox(e, { title: 'Cannot load the console' }));
     return;
   }
+  if (session.me.termsToAccept) return showTerms(session.me);
   if (session.me.user?.mustChangePassword) {
     const mod = await import('./views/login.js');
     clear(root).append(mod.changePassword({ onDone: start }));
@@ -334,6 +352,12 @@ api.onUnauthenticated(() => {
     toast('Your session ended. Sign in again to pick up where you were.', 'warn');
     void showLogin();
   }
+});
+// New terms were published while the console was open: ask now, once, however many calls were refused.
+api.onTermsRequired(() => {
+  if (!session.me || session.me.termsToAccept || !shellParts) return;
+  shellParts = undefined;
+  void start();
 });
 window.addEventListener('hashchange', renderRoute);
 await start();

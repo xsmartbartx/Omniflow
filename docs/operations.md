@@ -6,6 +6,7 @@ A runbook for whoever keeps OmniFlow running. Everything here has a command; the
 - [How it runs](#how-it-runs) · [Deploy](#deploy) · [HTTPS](#https)
 - [First-day checklist](#first-day-checklist)
 - [Backups](#backups) · [Restore](#restore) · [The master key](#the-master-key)
+- [Deleting a workspace](#deleting-a-workspace)
 - [Upgrades](#upgrades)
 - [Monitoring](#monitoring) · [Alerts](#alerts)
 - [Capacity](#capacity-and-limits) · [Troubleshooting](#troubleshooting)
@@ -114,6 +115,39 @@ Stored secrets are encrypted with `OMNIFLOW_MASTER_KEY`. A backup contains the c
 `OMNIFLOW_PREVIOUS_MASTER_KEYS`, restart, then run `omniflow admin rotate-master-key`. Every secret is
 re-encrypted under the new key; when `doctor` reports none are left on an older key, remove
 `OMNIFLOW_PREVIOUS_MASTER_KEYS`.
+
+## Deleting a workspace
+
+When a customer asks for their workspace to be deleted, erase it on the server host. The command works for workspaces made by
+"Continue with NEXORA" (`nx_<organisation id>`) and by email sign-up (`acct-...`), never for the operator's `default` one.
+`GET /v1/tenants` lists the ids.
+
+```bash
+omniflow admin delete-workspace nx_org_123                        # shows what would be erased, changes nothing
+omniflow admin delete-workspace nx_org_123 --confirm nx_org_123   # erases it for good
+```
+
+First make sure that the request comes from an administrator of that workspace, and offer them their data export (the Account
+page). The server can keep running. The command erases people, sessions, API keys, secrets, workflows, runs, approvals, stored
+artifacts, and the link to the NEXORA organisation. If it is interrupted, run it again: it finishes the job.
+
+It refuses:
+
+- **a workspace on a paid plan**, unless you add `--allow-paid-plan`. Deleting a workspace does not cancel its subscription:
+  cancel that in NEXORA first.
+- **a workspace with unfinished runs**, queued ones included. Wait for them, or cancel them with a key of that workspace:
+  `omniflow admin create-api-key --tenant <id> --name cleanup --role operator`, then `omniflow runs cancel <run>`. If a schedule keeps
+  starting new ones, stop that workflow with the same key.
+
+What stays:
+
+- **The workspace's audit log**, including email addresses: it is append-only, and its chain still verifies. `verify-audit`,
+  `doctor` and `restore` check the chains of deleted workspaces too. The deletion itself is recorded in the `default` workspace's log
+  as `auth.workspace-deleted`, with the workspace id, plan and counts.
+- **Backups made earlier.** They hold the workspace until you prune them. After restoring one, delete the workspace again.
+- **Files written by `file-*` steps** under `OMNIFLOW_STORAGE_DIR`. They are not recorded per workspace.
+
+Someone from the same NEXORA organisation who signs in again gets a new, empty workspace with the same id.
 
 ## Upgrades
 

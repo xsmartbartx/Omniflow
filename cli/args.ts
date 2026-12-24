@@ -12,6 +12,7 @@ const BOOLEAN = new Set([
   'help',
   'version',
   'force',
+  'allow-paid-plan',
   'no-color',
   'remote',
   'yes',

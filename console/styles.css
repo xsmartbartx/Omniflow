@@ -1220,6 +1220,18 @@ textarea.input {
 .consent input {
   margin-top: 3px;
 }
-.login-card .consent a {
+.login-card .consent a,
+.login-card .terms-links a {
   text-decoration: underline;
+}
+.terms-links {
+  margin: 0;
+  padding-left: 1.2rem;
+}
+.terms-links li + li {
+  margin-top: 8px;
+}
+/* Focused by script so a screen reader starts here; it is not a control */
+.login-card h2:focus {
+  outline: none;
 }

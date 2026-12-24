@@ -14,6 +14,7 @@ import {
   sessionCookie,
   ssoStateCookie,
 } from '../http.ts';
+import { acceptTerms, termsToAccept } from '../terms.ts';
 import { mailLink, RESET_MAIL, VERIFY_MAIL } from './mail.ts';
 import { obj } from './util.ts';
 
@@ -304,6 +305,7 @@ export function publicRoutes(getOpenApi: () => object): RouteDef[] {
       url: '/v1/auth/logout',
       summary: 'Sign out',
       tag: 'Auth',
+      beforeTerms: true,
       handler: ({ req, reply, app, principal }) => {
         if (req.sessionToken) app.auth.logout(req.sessionToken, principal);
         reply.header('set-cookie', clearSessionCookie(app.config.publicUrl.startsWith('https:')));
@@ -313,9 +315,11 @@ export function publicRoutes(getOpenApi: () => object): RouteDef[] {
     {
       method: 'GET',
       url: '/v1/auth/me',
-      summary: 'The authenticated principal, its roles and permissions',
+      summary: 'The authenticated principal, its roles and permissions, and any terms it still has to accept',
       tag: 'Auth',
+      beforeTerms: true,
       handler: ({ app, principal }) => {
+        const terms = termsToAccept(app, principal);
         const user = principal.type === 'user' ? app.state.identity.getUser(principal.id) : undefined;
         return {
           principal,
@@ -331,9 +335,27 @@ export function publicRoutes(getOpenApi: () => object): RouteDef[] {
                 },
               }
             : {}),
+          ...(terms ? { termsToAccept: terms } : {}),
           environment: app.config.environment,
           can: Object.fromEntries(ACTIONS.map((a) => [a, app.policy.can(principal, a)])),
         };
+      },
+    },
+    {
+      method: 'POST',
+      url: '/v1/auth/accept-terms',
+      summary: 'Accept the current terms (people who sign in with NEXORA; until then other calls answer 403)',
+      tag: 'Auth',
+      beforeTerms: true,
+      schema: {
+        body: obj({ acceptTerms: { type: 'boolean' }, version: { type: 'string', maxLength: 32 } }, [
+          'acceptTerms',
+          'version',
+        ]),
+      },
+      handler: ({ app, principal, body }) => {
+        acceptTerms(app, principal, body);
+        return { ok: true };
       },
     },
     {

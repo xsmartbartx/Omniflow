@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import { mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { type Clock, NotFoundError, OmniflowError, systemClock } from '../core/index.ts';
 import type { Db } from './database.ts';
@@ -55,12 +55,21 @@ export class ArtifactStore {
   }
 
   private pathFor(tenant: string, hex: string): string {
-    return join(this.root, tenant.replace(/[^A-Za-z0-9_-]/g, '_'), hex.slice(0, 2), hex);
+    return join(this.tenantDir(tenant), hex.slice(0, 2), hex);
+  }
+
+  private tenantDir(tenant: string): string {
+    return join(this.root, tenant.replace(/[^A-Za-z0-9_-]/g, '_'));
+  }
+
+  /** Whether any file of a tenant is on disk, whatever the database says. */
+  hasTenantFiles(tenant: string): boolean {
+    return existsSync(this.tenantDir(tenant));
   }
 
   /** Destroy every stored byte a tenant owns (the rows go with the tenant); used when an account is deleted. */
   eraseTenantFiles(tenant: string): void {
-    rmSync(join(this.root, tenant.replace(/[^A-Za-z0-9_-]/g, '_')), { recursive: true, force: true });
+    rmSync(this.tenantDir(tenant), { recursive: true, force: true });
   }
 
   put(tenant: string, data: Buffer | string, opts: { contentType?: string; runId?: string } = {}): ArtifactMeta {

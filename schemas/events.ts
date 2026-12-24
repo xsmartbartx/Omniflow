@@ -69,6 +69,8 @@ export const EVENT_CATALOGUE = {
   'auth.user-created': { run: false, required: ['userId'] },
   'auth.user-updated': { run: false, required: ['userId'] },
   'auth.account-deleted': { run: false, required: ['userId'] },
+  'auth.workspace-deleted': { run: false, required: ['workspace'] },
+  'auth.terms-accepted': { run: false, required: ['userId', 'version', 'termsUrl', 'privacyUrl'] },
   'auth.apikey-created': { run: false, required: ['keyId'] },
   'auth.apikey-revoked': { run: false, required: ['keyId'] },
   'billing.plan-changed': { run: false, required: ['plan'] },

@@ -18,7 +18,9 @@ Two ways in, both resolved to a *principal* (a person or an API key) with roles:
 
 Roles: `admin`, `author` (write and publish workflows, use AI authoring), `operator` (run, cancel, retry),
 `approver` (decide approvals), `viewer` (read). `GET /v1/auth/me` returns your principal and a `can` map of
-every action you may perform — the console uses it to hide controls. Passwords are scrypt-hashed; five bad
+every action you may perform — the console uses it to hide controls. Someone who signed in with NEXORA and has not accepted the
+current terms also gets `termsToAccept` (`version`, `termsUrl`, `privacyUrl`) there, and `403 TERMS_NOT_ACCEPTED` everywhere else until
+they send `POST /v1/auth/accept-terms {"acceptTerms": true, "version"}`. Passwords are scrypt-hashed; five bad
 attempts lock an account for 15 minutes; login is rate-limited per address.
 
 ## Conventions
@@ -59,7 +61,7 @@ Paths are under `/v1`. The *Needs* column names the roles that may call it (`adm
 | Area | Endpoints | Needs |
 |---|---|---|
 | **Meta** | `GET /healthz` · `GET /readyz` · `GET /v1/info` · `GET /v1/openapi.json` · `GET /metrics` | none (metrics: token) |
-| **Auth** | `POST /auth/login` · `POST /auth/signup` (only with `OMNIFLOW_SIGNUP=true`) · `POST /auth/forgot` and `POST /auth/reset` (only with an SMTP relay configured) · `POST /auth/verify` and `POST /auth/resend-verification` (only with `OMNIFLOW_SIGNUP_VERIFY_EMAIL=true`) · `POST /auth/logout` · `GET /auth/me` · `POST /auth/password` · `POST /auth/delete-account` (self-serve accounts only) | — |
+| **Auth** | `POST /auth/login` · `POST /auth/signup` (only with `OMNIFLOW_SIGNUP=true`) · `POST /auth/forgot` and `POST /auth/reset` (only with an SMTP relay configured) · `POST /auth/verify` and `POST /auth/resend-verification` (only with `OMNIFLOW_SIGNUP_VERIFY_EMAIL=true`) · `POST /auth/logout` · `GET /auth/me` · `POST /auth/accept-terms` (people who sign in with NEXORA) · `POST /auth/password` · `POST /auth/delete-account` (self-serve accounts only) | — |
 | **Workflows** | `GET /workflows` · `GET /workflows/{name}` · `GET …/versions/{v}` · `GET …/graph` · `GET …/explain` · `GET …/docs` | any signed-in role |
 | | `POST /workflows/validate` (check without saving) · `POST /workflows` (publish, or open a change request) | author |
 | | `POST /workflows/{name}/run` | author, operator |

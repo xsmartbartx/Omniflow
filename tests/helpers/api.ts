@@ -10,6 +10,7 @@ import { buildServer } from '../../gateway/server.ts';
 import type { Role } from '../../schemas/index.ts';
 import { loadConfig } from '../../server/config.ts';
 import { createOmniflow, type OmniFlow } from '../../server/platform.ts';
+import { openState, stateOptionsFor } from '../../state/index.ts';
 import { makeState } from './state.ts';
 
 export const ADMIN = { email: 'admin@example.com', password: 'correct-horse-battery-staple' };
@@ -42,7 +43,13 @@ export interface Client {
 }
 
 export async function makeApi(
-  opts: { env?: Record<string, string>; llm?: LlmClient; mailer?: Mailer } = {},
+  opts: {
+    env?: Record<string, string>;
+    llm?: LlmClient;
+    mailer?: Mailer;
+    /** Keep the state in `dir`, as a real server does, so the operator's CLI can work beside it. */
+    onDisk?: boolean;
+  } = {},
 ): Promise<Api> {
   const dir = mkdtempSync(join(tmpdir(), 'omniflow-api-'));
   const config = loadConfig(
@@ -58,7 +65,7 @@ export async function makeApi(
     },
     { cwd: dir },
   );
-  const state = makeState({ clock: systemClock });
+  const state = opts.onDisk ? openState(stateOptionsFor(config.dataDir)) : makeState({ clock: systemClock });
   const app = createOmniflow(config, { state, llm: opts.llm ?? null, ...(opts.mailer ? { mailer: opts.mailer } : {}) });
   await app.start();
   const { server } = await buildServer(app);

@@ -17,6 +17,31 @@ export function onUnauthenticated(fn) {
   return () => listeners.delete(fn);
 }
 
+const termsListeners = new Set();
+/** Called when the server wants the current terms accepted first. */
+export function onTermsRequired(fn) {
+  termsListeners.add(fn);
+  return () => termsListeners.delete(fn);
+}
+
+/** Turn a refused response into an ApiError, after telling whoever waits for this kind of refusal. */
+function refused(status, text, path) {
+  let err;
+  try {
+    err = JSON.parse(text).error;
+  } catch {
+    /* not JSON */
+  }
+  if (status === 401 && !path.startsWith('/v1/auth/login')) for (const fn of listeners) fn();
+  if (err?.code === 'TERMS_NOT_ACCEPTED') for (const fn of termsListeners) fn();
+  return new ApiError(
+    status,
+    err?.code ?? `HTTP_${status}`,
+    err?.message ?? `Request failed (HTTP ${status})`,
+    err?.details,
+  );
+}
+
 async function request(method, path, body, accept = 'application/json') {
   let res;
   try {
@@ -34,21 +59,7 @@ async function request(method, path, body, accept = 'application/json') {
     throw new ApiError(0, 'NETWORK', 'Cannot reach the OmniFlow server. Check your connection.');
   }
   const text = await res.text();
-  if (!res.ok) {
-    let err;
-    try {
-      err = JSON.parse(text).error;
-    } catch {
-      /* not JSON */
-    }
-    if (res.status === 401 && !path.startsWith('/v1/auth/login')) for (const fn of listeners) fn();
-    throw new ApiError(
-      res.status,
-      err?.code ?? `HTTP_${res.status}`,
-      err?.message ?? `Request failed (HTTP ${res.status})`,
-      err?.details,
-    );
-  }
+  if (!res.ok) throw refused(res.status, text, path);
   if (accept !== 'application/json') return text;
   return text ? JSON.parse(text) : null;
 }

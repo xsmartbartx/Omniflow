@@ -1,7 +1,7 @@
 import { type Clock, ConflictError, newId, systemClock } from '../core/index.ts';
 import type { Role } from '../schemas/index.ts';
 import { type Db, fromJson, toBit } from './database.ts';
-import { purgeTenant } from './tenant-purge.ts';
+import { ownedRows, purgeTenant } from './tenant-purge.ts';
 
 export interface TenantRecord {
   id: string;
@@ -25,6 +25,16 @@ export interface UserRecord {
   lockedUntil?: string;
   /** Signed up by email and has not yet followed the link we sent; cannot sign in until they do. */
   emailUnverified?: boolean;
+}
+
+/** A person's acceptance of one version of the terms, with the pages they were shown. */
+export interface TermsAcceptance {
+  userId: string;
+  tenant: string;
+  version: string;
+  termsUrl: string;
+  privacyUrl: string;
+  acceptedAt: string;
 }
 
 /** The kinds of single-use email token; the table names are a closed set, never taken from input. */
@@ -299,6 +309,10 @@ export class IdentityStore {
       )
       .map((r) => r.id);
   }
+  /** What `removeTenant` would erase: rows by table. Also finds rows left behind after the tenant itself is gone. */
+  ownedRows(id: string): Record<string, number> {
+    return ownedRows(this.db, id);
+  }
   /** Delete a tenant and everything it owns (see `purgeTenant`). The audit log keeps its record. */
   removeTenant(id: string): void {
     purgeTenant(this.db, id);
@@ -326,6 +340,34 @@ export class IdentityStore {
       }
       return { locked: false };
     });
+  }
+
+  // ---- terms of service (people who sign in with NEXORA)
+  /** Record an acceptance. False when this person had already accepted that version. */
+  acceptTerms(a: Omit<TermsAcceptance, 'acceptedAt'>): boolean {
+    return (
+      this.db.run(
+        `INSERT INTO terms_acceptances (user_id, tenant_id, version, terms_url, privacy_url, accepted_at)
+         VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT (user_id, version) DO NOTHING`,
+        [a.userId, a.tenant, a.version, a.termsUrl, a.privacyUrl, this.now()],
+      ).changes > 0
+    );
+  }
+  getTermsAcceptance(userId: string, version: string): TermsAcceptance | undefined {
+    const r = this.db.get<{ tenant_id: string; terms_url: string; privacy_url: string; accepted_at: string }>(
+      'SELECT * FROM terms_acceptances WHERE user_id = ? AND version = ?',
+      [userId, version],
+    );
+    return r
+      ? {
+          userId,
+          tenant: r.tenant_id,
+          version,
+          termsUrl: r.terms_url,
+          privacyUrl: r.privacy_url,
+          acceptedAt: r.accepted_at,
+        }
+      : undefined;
   }
 
   // ---- API keys

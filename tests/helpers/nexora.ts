@@ -47,18 +47,29 @@ export async function openLink(api: Api, link: string | ((state: string) => stri
   return finishSignIn(api, typeof link === 'string' ? link : link(state), state, cookie);
 }
 
-/** Sign in through NEXORA and return calls made with that session. */
-export async function nexoraUser(api: Api, claims: Record<string, unknown> = {}) {
+/**
+ * Sign in through NEXORA and return calls made with that session. Accepts the terms like anyone who goes on to use the
+ * workspace, unless `acceptTerms` is false.
+ */
+export async function nexoraUser(api: Api, claims: Record<string, unknown> = {}, { acceptTerms = true } = {}) {
   const res = await openLink(api, (state) => ssoToken({ state, ...claims }));
   if (res.headers.location !== '/#/dashboard') throw new Error(`sign-in refused: ${res.headers.location}`);
   const cookie = setCookies(res)
     .find((c) => c.startsWith('omf_session='))!
     .split(';')[0]!;
-  return (method: string, url: string, body?: unknown) =>
+  const call = (method: string, url: string, body?: unknown) =>
     api.anon.request(method, url, {
       headers: { cookie, ...(method !== 'GET' ? { 'x-requested-with': 'omniflow' } : {}) },
       ...(body !== undefined ? { body } : {}),
     });
+  if (acceptTerms) {
+    const terms = (await call('GET', '/v1/auth/me')).body.termsToAccept;
+    if (terms) {
+      const ok = await call('POST', '/v1/auth/accept-terms', { acceptTerms: true, version: terms.version });
+      if (ok.status !== 200) throw new Error(`accepting the terms failed: ${ok.status} ${ok.text}`);
+    }
+  }
+  return call;
 }
 
 /** A plan push the way NEXORA Core sends it (NEXORA packages/billing product-sync.ts). */

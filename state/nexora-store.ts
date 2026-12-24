@@ -183,6 +183,10 @@ export class NexoraStore {
     );
     return r.changes > 0;
   }
+  /** Forget an organisation's plan, when its workspace is deleted. Core sends it again if the organisation still has one. */
+  deleteCorePlan(orgId: string): void {
+    this.db.run('DELETE FROM core_plans WHERE org_id = ?', [orgId]);
+  }
   paidCorePlanOrgs(): string[] {
     return this.db.all<{ org_id: string }>("SELECT org_id FROM core_plans WHERE plan <> 'free'").map((r) => r.org_id);
   }

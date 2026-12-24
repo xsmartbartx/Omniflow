@@ -142,6 +142,48 @@ function consent(checkbox, { termsUrl, privacyUrl }) {
   );
 }
 
+/** Asked after a NEXORA sign-in until the current terms are accepted; the server refuses everything else meanwhile. */
+export function acceptTerms({ terms, email, onAccepted, onSignOut }) {
+  const link = (href, text) => h('li', {}, h('a', { href, target: '_blank', rel: 'noopener' }, text));
+  const accept = h('input', { type: 'checkbox', name: 'acceptTerms', required: true });
+  const slot = h('div', { role: 'alert' });
+  const submit = async (ev) => {
+    ev?.preventDefault();
+    clear(slot);
+    try {
+      await api.post('/v1/auth/accept-terms', { acceptTerms: accept.checked, version: terms.version });
+      await onAccepted();
+    } catch (e) {
+      clear(slot).append(errorBox(e));
+    }
+  };
+  return loginShell(
+    h(
+      'form',
+      { class: 'form', onSubmit: submit },
+      h('div', { class: 'brand' }, h('img', { src: '/favicon.svg', alt: '', width: 30, height: 30 }), 'OmniFlow'),
+      h('h2', { tabindex: -1 }, 'Accept the terms to continue'),
+      h('p', { class: 'muted' }, 'Please read these two pages. They open in a new tab.'),
+      h(
+        'ul',
+        { class: 'terms-links' },
+        link(terms.termsUrl, 'Terms of Service'),
+        link(terms.privacyUrl, 'Privacy Policy'),
+      ),
+      h(
+        'label',
+        { class: 'consent' },
+        accept,
+        h('span', {}, 'I accept the Terms of Service and confirm that I have read the Privacy Policy.'),
+      ),
+      slot,
+      button('Accept', { kind: 'primary', type: 'submit' }),
+      button('Sign out', { onClick: onSignOut }),
+      h('p', { class: 'muted' }, `Signed in as ${email}. Terms version ${terms.version}.`),
+    ),
+  );
+}
+
 /** Self-serve account creation (only offered when the operator turned it on). */
 export function signUp({ onSignedIn, terms }) {
   const name = input({ type: 'text', name: 'name', autocomplete: 'name', placeholder: 'Your name' });

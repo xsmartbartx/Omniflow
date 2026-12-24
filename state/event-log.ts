@@ -238,6 +238,11 @@ export class EventLog {
     return this.db.get<{ n: number }>('SELECT COUNT(*) AS n FROM events WHERE tenant_id = ?', [tenant])?.n ?? 0;
   }
 
+  /** Every tenant with events, including deleted ones: their chains stay and must still verify. */
+  tenants(): string[] {
+    return this.db.all<{ id: string }>('SELECT DISTINCT tenant_id AS id FROM events ORDER BY id').map((r) => r.id);
+  }
+
   /** Recompute and check the whole hash chain for a tenant. */
   verify(tenant: string): ChainVerification {
     let prev = GENESIS_HASH;

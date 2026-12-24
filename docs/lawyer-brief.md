@@ -47,6 +47,8 @@ are what the code actually does, so the text can be checked against them.
 - Workflow definitions, run history, secrets (encrypted at rest with a key held by the operator) and an append-only, hash-chained
   audit log. Each customer's data lives in a tenant of its own.
 - Sign-up (when switched on) records, on the account's creation event, which terms and privacy pages the person accepted.
+- Someone who signs in with NEXORA must tick "I accept the Terms of Service and confirm that I have read the Privacy Policy" before
+  using the workspace. The version, both page addresses and the time are recorded, and a new version asks again.
 - With NEXORA mode on, usage counts and audit events (not step data or secrets) are sent to NEXORA.
 - The marketing website sets no cookies and has no analytics; the theme choice sits in the visitor's browser. The web server keeps
   ordinary access logs (IP address, time, page).
@@ -60,7 +62,8 @@ configure (off by default; prompts are sent to that provider).
    list of sub-processors are needed.
 2. GDPR and UK GDPR basics: lawful bases, retention (run history and the audit log are kept until the customer archives them and the
    audit log is append-only by design, so what a deletion request can mean needs an answer: self-serve accounts can now delete
-   themselves, which erases all their data except the audit events, and those include the sign-up email address), international
+   themselves, and the operator deletes a NEXORA organisation's workspace on request. Both erase all its data except the audit
+   events (and backups made earlier), and those events include the sign-up email address), international
    transfers, breach notice.
 3. Consumer and business terms: auto-renewing subscriptions, cancellation, refunds, withdrawal rights for consumers, price display and
    VAT or sales tax (billing does not collect tax yet).

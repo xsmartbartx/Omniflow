@@ -15,6 +15,7 @@ import type { Action, Principal } from '../schemas/index.ts';
 import { SESSION_COOKIE } from './auth.ts';
 import type { OmniFlow } from './context.ts';
 import type { RateLimiter } from './rate-limit.ts';
+import { requireAcceptedTerms } from './terms.ts';
 
 declare module 'fastify' {
   interface FastifyRequest {
@@ -41,6 +42,8 @@ export interface RouteDef {
   tag: string;
   /** No authentication (health checks, login, signed webhooks). */
   public?: boolean;
+  /** Open to a signed-in person who has not accepted the current terms yet (see terms.ts). Everything else is refused. */
+  beforeTerms?: boolean;
   /** RBAC action checked through the Policy Engine before the handler runs. */
   action?: Action;
   schema?: { params?: object; querystring?: object; body?: object };
@@ -211,6 +214,19 @@ export interface Registered {
   def: RouteDef;
 }
 
+/** Ask the Policy Engine; a refusal is written to the audit log and thrown. */
+function requireAllowed(app: OmniFlow, principal: Principal, action: Action, route: string): void {
+  const decision = app.policy.decide({ principal, action, resource: { tenant: principal.tenant } });
+  if (decision.effect === 'allow') return;
+  app.state.events.append({
+    tenant: principal.tenant,
+    type: 'policy.decision',
+    actor: { type: principal.type, id: principal.id, name: principal.name },
+    data: { action, effect: decision.effect, reasonCode: decision.reasonCode, reason: decision.reason, route },
+  });
+  throw new PolicyDeniedError(decision.reasonCode, decision.reason);
+}
+
 export function registerRoutes(
   fastify: FastifyInstance,
   app: OmniFlow,
@@ -244,24 +260,8 @@ export function registerRoutes(
         reply.header('x-ratelimit-remaining', String(rl.remaining));
         reply.header('x-ratelimit-reset', String(rl.resetSeconds));
         if (wait > 0) throw new RateLimitedError(wait);
-        if (def.action) {
-          const decision = app.policy.decide({ principal, action: def.action, resource: { tenant: principal.tenant } });
-          if (decision.effect !== 'allow') {
-            app.state.events.append({
-              tenant: principal.tenant,
-              type: 'policy.decision',
-              actor: { type: principal.type, id: principal.id, name: principal.name },
-              data: {
-                action: def.action,
-                effect: decision.effect,
-                reasonCode: decision.reasonCode,
-                reason: decision.reason,
-                route: `${def.method} ${def.url}`,
-              },
-            });
-            throw new PolicyDeniedError(decision.reasonCode, decision.reason);
-          }
-        }
+        if (!def.beforeTerms) requireAcceptedTerms(app, principal);
+        if (def.action) requireAllowed(app, principal, def.action, `${def.method} ${def.url}`);
       }
       reply.code(def.status ?? 200); // handlers may override (e.g. 201 for a fresh publish, 202 for a change request)
       const result = await def.handler({
@@ -334,7 +334,7 @@ export function buildOpenApi(defs: RouteDef[], info: { version: string }): objec
           ? {}
           : {
               '401': { description: 'Authentication required' },
-              '403': { description: 'Not permitted (RBAC or policy)' },
+              '403': { description: 'Not permitted (RBAC or policy), or the terms are not accepted yet' },
             }),
         '429': { description: 'Rate limited' },
       },
