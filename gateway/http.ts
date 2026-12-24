@@ -149,11 +149,17 @@ export function fromFastifyValidation(
 }
 
 // ------------------------------------------------------------- cookies & auth
+/** The request's cookies. One that is not valid percent-encoding is left out: anything on the domain can set cookies. */
 export function parseCookies(header: string | undefined): Record<string, string> {
   const out: Record<string, string> = {};
   for (const part of (header ?? '').split(';')) {
     const i = part.indexOf('=');
-    if (i > 0) out[part.slice(0, i).trim()] = decodeURIComponent(part.slice(i + 1).trim());
+    if (i <= 0) continue;
+    try {
+      out[part.slice(0, i).trim()] = decodeURIComponent(part.slice(i + 1).trim());
+    } catch {
+      // unreadable: as if it had not been sent
+    }
   }
   return out;
 }
@@ -163,6 +169,18 @@ export function sessionCookie(token: string, maxAgeSeconds: number, secure: bool
 }
 export const clearSessionCookie = (secure: boolean) =>
   `${SESSION_COOKIE}=; Path=/; HttpOnly; SameSite=Strict; Max-Age=0${secure ? '; Secure' : ''}`;
+
+/**
+ * The state of a NEXORA sign-in this browser started. Lax, because the browser comes back from another site; the
+ * __Host- prefix (HTTPS only) makes it accept the cookie from this exact host alone.
+ */
+const ssoStateName = (secure: boolean) => `${secure ? '__Host-' : ''}omf_nexora_state`;
+export function ssoStateCookie(state: string, maxAgeSeconds: number, secure: boolean): string {
+  return `${ssoStateName(secure)}=${state}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${maxAgeSeconds}${secure ? '; Secure' : ''}`;
+}
+export const clearSsoStateCookie = (secure: boolean) => ssoStateCookie('', 0, secure);
+export const readSsoState = (header: string | undefined, secure: boolean): string =>
+  parseCookies(header)[ssoStateName(secure)] ?? '';
 
 const MUTATING = new Set(['POST', 'PUT', 'PATCH', 'DELETE']);
 

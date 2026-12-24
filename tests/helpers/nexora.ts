@@ -27,13 +27,33 @@ export function ssoToken(claims: Record<string, unknown> = {}, secret = SSO_SECR
   const signed = `${part(header)}.${part(body)}`;
   return `${signed}.${createHmac('sha256', secret).update(signed).digest('base64url')}`;
 }
-export const openLink = (api: Api, token: string) => api.anon.get(`/v1/auth/nexora?token=${encodeURIComponent(token)}`);
+export const setCookies = (res: { headers: Record<string, unknown> }) =>
+  [res.headers['set-cookie'] ?? []].flat().map(String);
+
+/** A browser starts a sign-in: the state it was given, and the cookie it now holds. */
+export async function startSignIn(api: Api) {
+  const res = await api.anon.get('/v1/auth/nexora');
+  const state = new URL(String(res.headers.location)).searchParams.get('state')!;
+  return { res, state, cookie: setCookies(res)[0]!.split(';')[0]! };
+}
+export const finishSignIn = (api: Api, token: string, state: string, cookie?: string) =>
+  api.anon.request('GET', `/v1/auth/nexora?token=${encodeURIComponent(token)}&state=${encodeURIComponent(state)}`, {
+    headers: cookie ? { cookie } : {},
+  });
+
+/** The whole way: start here, come back from NEXORA with a link that carries the same state. */
+export async function openLink(api: Api, link: string | ((state: string) => string)) {
+  const { state, cookie } = await startSignIn(api);
+  return finishSignIn(api, typeof link === 'string' ? link : link(state), state, cookie);
+}
 
 /** Sign in through NEXORA and return calls made with that session. */
 export async function nexoraUser(api: Api, claims: Record<string, unknown> = {}) {
-  const res = await openLink(api, ssoToken(claims));
+  const res = await openLink(api, (state) => ssoToken({ state, ...claims }));
   if (res.headers.location !== '/#/dashboard') throw new Error(`sign-in refused: ${res.headers.location}`);
-  const cookie = String(res.headers['set-cookie']).split(';')[0]!;
+  const cookie = setCookies(res)
+    .find((c) => c.startsWith('omf_session='))!
+    .split(';')[0]!;
   return (method: string, url: string, body?: unknown) =>
     api.anon.request(method, url, {
       headers: { cookie, ...(method !== 'GET' ? { 'x-requested-with': 'omniflow' } : {}) },

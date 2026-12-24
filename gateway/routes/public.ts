@@ -1,7 +1,19 @@
 import { AuthenticationError, ForbiddenError, NotFoundError, ValidationError } from '../../core/index.ts';
-import { NexoraSignInError, signInWithNexora } from '../../nexora/index.ts';
+import {
+  NexoraSignInError,
+  SIGN_IN_STATE_TTL_SECONDS,
+  signInWithNexora,
+  startNexoraSignIn,
+} from '../../nexora/index.ts';
 import { ACTIONS } from '../../schemas/index.ts';
-import { clearSessionCookie, type RouteDef, sessionCookie } from '../http.ts';
+import {
+  clearSessionCookie,
+  clearSsoStateCookie,
+  type RouteDef,
+  readSsoState,
+  sessionCookie,
+  ssoStateCookie,
+} from '../http.ts';
 import { mailLink, RESET_MAIL, VERIFY_MAIL } from './mail.ts';
 import { obj } from './util.ts';
 
@@ -135,19 +147,34 @@ export function publicRoutes(getOpenApi: () => object): RouteDef[] {
       method: 'GET',
       url: '/v1/auth/nexora',
       summary:
-        'Sign in with a one-time link from account.onenexora.com (sets a session cookie, redirects to the console)',
+        'Sign in with NEXORA: without `state`, start at account.onenexora.com; with its one-time link, set a session cookie and redirect to the console',
       tag: 'Auth',
       public: true,
       raw: true,
       limit: 'sso',
-      schema: { querystring: obj({ token: { type: 'string', maxLength: 4096 } }, ['token']) },
+      schema: {
+        // no length limits here: the handler must run to clear the cookie and answer a bad link with a redirect
+        querystring: obj({ token: { type: 'string' }, state: { type: 'string' } }),
+      },
       handler: ({ req, reply, app, query }) => {
         const nx = app.config.nexoraSignIn;
         if (!nx) throw new NotFoundError('Not found');
+        const secure = app.config.publicUrl.startsWith('https:');
+        if (query.state === undefined) {
+          // nothing has started in this browser yet: a token that came along is not used
+          const { state, location } = startNexoraSignIn(nx.url);
+          reply.header('set-cookie', ssoStateCookie(state, SIGN_IN_STATE_TTL_SECONDS, secure));
+          reply.header('cache-control', 'no-store').code(303).header('location', location).send();
+          return;
+        }
+        // a state counts once, whatever the outcome
+        reply.header('set-cookie', clearSsoStateCookie(secure));
         try {
-          const user = signInWithNexora(app.state, query.token, nx.secret);
+          const user = signInWithNexora(app.state, (query.token ?? '').slice(0, 4096), nx.secret, {
+            state: query.state,
+            started: readSsoState(req.headers.cookie, secure),
+          });
           const { token } = app.auth.issueSession(user, app.config.sessionTtlHours * 3_600_000, clientOf(req));
-          const secure = app.config.publicUrl.startsWith('https:');
           reply.header('set-cookie', sessionCookie(token, app.config.sessionTtlHours * 3600, secure));
           reply.code(303).header('location', '/#/dashboard').send();
         } catch (e) {
