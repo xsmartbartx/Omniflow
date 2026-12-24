@@ -1,6 +1,6 @@
 # Project status
 
-As of 2026-10-24. A maintainer's snapshot of what is done, what was decided and what is still open. It contains no secrets.
+As of 2026-12-23. A maintainer's snapshot of what is done, what was decided and what is still open. It contains no secrets.
 For what the product does today, see [implementation-status.md](implementation-status.md).
 
 ## Code quality
@@ -32,8 +32,8 @@ never reopen:
 
 `site/` holds a standalone, build-less product site for OmniFlow (home, platform, security, pricing, and draft privacy
 and terms pages), with a NEXORA family strip. It has a strict CSP, a preview server (`npm run site`), an e2e spec and
-hosting files. **The site itself is not deployed** (the app below is). Every call-to-action opens
-`https://onenexora.com/company#contact`. The privacy and terms pages are drafts that need a lawyer. See
+hosting files. It shows the public beta: Free, Pro and Team with their prices, and "Start free",
+which opens `https://account.onenexora.com/sso/omniflow`. Publish it only when the name is cleared (see Name below). The privacy and terms pages are drafts that need a lawyer. See
 [`site/README.md`](../site/README.md).
 
 ## Deployment
@@ -61,8 +61,9 @@ the npm name `omniflow` belongs to someone else. See `replica/brand.md`. This ne
 
 ## Open decisions (owner)
 
-- The product-site domain, a dedicated sign-up or form URL, legal pages, and the redirect from
-  `onenexora.com/products/constans` (done in the NEXORA repo).
+- When to open the public beta. The site and the NEXORA listing are prepared; both wait for the name and for the two shared
+  secrets ([`launch-checklist.md`](launch-checklist.md), steps 2, 4 and 5).
+- The product-site domain and the legal pages.
 - **The name "Constans" has a screening conflict:** a UK registration (9 Oct 2026, classes 9 and 42, Constans Ltd). The
   fallback "Tenax" is crowded (651 WIPO records) and has a pending class 42 security-services application (TENAX SECUREOPS)
   next to NEXORA's security products. A third round (2026-10-17) found conflicts for Anchora and Firmo; **Perdura** is the

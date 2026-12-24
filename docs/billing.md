@@ -10,11 +10,14 @@ told the plan, counts runs and enforces the limit.
 | Pro | $19/month | 500 |
 | Team | $49/month | 2,500 |
 
-The limits live in `billing/catalog.ts` and must match the `omniflow` plans in NEXORA's `packages/billing/src/plans.ts`.
+Plans are monthly only and differ in the number of runs; no feature is held back from a smaller plan. The limits live in
+`billing/catalog.ts` and must match the `omniflow` plans in NEXORA's `packages/billing/src/plans.ts`. The product site
+(`site/pricing.html`) and `onenexora.com/pricing` show the same table.
 
 ## Who is on which plan
 
 - **A NEXORA organisation's workspace** (made by "Continue with NEXORA") is on the plan the organisation bought.
+- **A personal workspace** (a NEXORA account that is in no organisation) is on Free. Plans belong to organisations.
 - **A workspace made by email sign-up** is on Free. To pay, its owner continues with NEXORA and works in the
   organisation's own workspace. The two stay separate and nothing is moved between them.
 - **The operator's own `default` workspace** is never metered.
