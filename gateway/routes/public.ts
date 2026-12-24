@@ -153,7 +153,8 @@ export function publicRoutes(getOpenApi: () => object): RouteDef[] {
       raw: true,
       limit: 'sso',
       schema: {
-        querystring: obj({ token: { type: 'string', maxLength: 4096 }, state: { type: 'string', maxLength: 128 } }),
+        // no length limits here: the handler must run to clear the cookie and answer a bad link with a redirect
+        querystring: obj({ token: { type: 'string' }, state: { type: 'string' } }),
       },
       handler: ({ req, reply, app, query }) => {
         const nx = app.config.nexoraSignIn;
@@ -169,7 +170,7 @@ export function publicRoutes(getOpenApi: () => object): RouteDef[] {
         // a state counts once, whatever the outcome
         reply.header('set-cookie', clearSsoStateCookie(secure));
         try {
-          const user = signInWithNexora(app.state, query.token ?? '', nx.secret, {
+          const user = signInWithNexora(app.state, (query.token ?? '').slice(0, 4096), nx.secret, {
             state: query.state,
             started: readSsoState(req.headers.cookie, secure),
           });

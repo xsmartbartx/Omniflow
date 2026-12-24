@@ -116,8 +116,24 @@ describe('Continue with NEXORA', () => {
     await refused(ssoToken(), state, cookie); // a token without the claim
     await refused(ssoToken({ state: other }), state, cookie); // a token for another state
     await refused(ssoToken({ state: '' }), '', cookie);
+    await refused(ssoToken({ state }), 'x'.repeat(200), cookie); // too long
+    await refused('x'.repeat(5000), state, cookie);
+    await refused(ssoToken({ state }), state, '__Host-omf_nexora_state=50%'); // an unreadable cookie is no cookie
     await refused(ssoToken({ state: '' }), '', '__Host-omf_nexora_state=');
     expect((await finishSignIn(api, ssoToken({ state }), state, cookie)).headers.location).toBe('/#/dashboard');
+  });
+
+  it('ignores an unreadable cookie from something else', async () => {
+    const { state, cookie } = await startSignIn(api);
+    const res = await finishSignIn(api, ssoToken({ state }), state, `other=50%; ${cookie}`);
+    expect(res.headers.location).toBe('/#/dashboard');
+    const session = setCookies(res)
+      .find((c) => c.startsWith('omf_session='))!
+      .split(';')[0]!;
+    const me = (sent: string) => api.anon.request('GET', '/v1/auth/me', { headers: { cookie: sent } });
+    expect((await me(session)).status).toBe(200);
+    expect((await me(`other=50%; ${session}`)).status).toBe(200);
+    expect((await me('omf_session=50%')).status).toBe(401);
   });
 
   it('works over plain http in development', async () => {
