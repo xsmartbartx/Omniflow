@@ -19,7 +19,7 @@ export interface Terms {
   privacyUrl: string;
 }
 
-export class TermsNotAcceptedError extends OmniflowError {
+class TermsNotAcceptedError extends OmniflowError {
   constructor(terms: Terms) {
     super('TERMS_NOT_ACCEPTED', 'Accept the current Terms of Service to continue', {
       errorClass: 'authorisation',
@@ -39,6 +39,12 @@ export function termsToAccept(app: OmniFlow, principal: Principal): Terms | unde
   if (app.state.identity.getTermsAcceptance(principal.id, TERMS_VERSION)) return undefined;
   const { termsUrl = TERMS_URL, privacyUrl = PRIVACY_URL } = app.config.signup;
   return { version: TERMS_VERSION, termsUrl, privacyUrl };
+}
+
+/** Refuse a call from someone who still has terms to accept. */
+export function requireAcceptedTerms(app: OmniFlow, principal: Principal): void {
+  const terms = termsToAccept(app, principal);
+  if (terms) throw new TermsNotAcceptedError(terms);
 }
 
 /** Record that this person accepted the terms they were shown. Accepting the same version again changes nothing. */

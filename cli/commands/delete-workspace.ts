@@ -68,15 +68,15 @@ export async function deleteWorkspace(ctx: CliContext, state: State): Promise<nu
   if (!found) return leftovers(ctx, state, id, erase);
   const refused = refusal(found, allowPaid);
   if (!erase) {
+    const madeBy = found.orgId ? `NEXORA organisation ${found.orgId}` : 'made by sign-up';
+    const command = `omniflow admin delete-workspace ${id} --confirm ${id}${allowPaid ? ' --allow-paid-plan' : ''}`;
     emit(ctx, { deleted: false, ...found, refused: refused ?? null }, () =>
       [
-        `${s.bold(found.id)} (${found.name}), ${found.orgId ? `NEXORA organisation ${found.orgId}` : 'made by sign-up'}, ${found.plan} plan`,
+        `${s.bold(found.id)} (${found.name}), ${madeBy}, ${found.plan} plan`,
         '  would erase these rows, and the stored files of its runs:',
         ...lines(found.rows),
         '  the audit log keeps its events, including email addresses',
-        refused
-          ? s.yellow(`  ${refused}`)
-          : `  Nothing was changed. To erase it for good:\n  omniflow admin delete-workspace ${id} --confirm ${id}${allowPaid ? ' --allow-paid-plan' : ''}`,
+        refused ? s.yellow(`  ${refused}`) : `  Nothing was changed. To erase it for good:\n  ${command}`,
       ].join('\n'),
     );
     return 0;

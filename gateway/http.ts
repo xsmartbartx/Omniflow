@@ -15,7 +15,7 @@ import type { Action, Principal } from '../schemas/index.ts';
 import { SESSION_COOKIE } from './auth.ts';
 import type { OmniFlow } from './context.ts';
 import type { RateLimiter } from './rate-limit.ts';
-import { TermsNotAcceptedError, termsToAccept } from './terms.ts';
+import { requireAcceptedTerms } from './terms.ts';
 
 declare module 'fastify' {
   interface FastifyRequest {
@@ -214,6 +214,19 @@ export interface Registered {
   def: RouteDef;
 }
 
+/** Ask the Policy Engine; a refusal is written to the audit log and thrown. */
+function requireAllowed(app: OmniFlow, principal: Principal, action: Action, route: string): void {
+  const decision = app.policy.decide({ principal, action, resource: { tenant: principal.tenant } });
+  if (decision.effect === 'allow') return;
+  app.state.events.append({
+    tenant: principal.tenant,
+    type: 'policy.decision',
+    actor: { type: principal.type, id: principal.id, name: principal.name },
+    data: { action, effect: decision.effect, reasonCode: decision.reasonCode, reason: decision.reason, route },
+  });
+  throw new PolicyDeniedError(decision.reasonCode, decision.reason);
+}
+
 export function registerRoutes(
   fastify: FastifyInstance,
   app: OmniFlow,
@@ -247,26 +260,8 @@ export function registerRoutes(
         reply.header('x-ratelimit-remaining', String(rl.remaining));
         reply.header('x-ratelimit-reset', String(rl.resetSeconds));
         if (wait > 0) throw new RateLimitedError(wait);
-        const terms = def.beforeTerms ? undefined : termsToAccept(app, principal);
-        if (terms) throw new TermsNotAcceptedError(terms);
-        if (def.action) {
-          const decision = app.policy.decide({ principal, action: def.action, resource: { tenant: principal.tenant } });
-          if (decision.effect !== 'allow') {
-            app.state.events.append({
-              tenant: principal.tenant,
-              type: 'policy.decision',
-              actor: { type: principal.type, id: principal.id, name: principal.name },
-              data: {
-                action: def.action,
-                effect: decision.effect,
-                reasonCode: decision.reasonCode,
-                reason: decision.reason,
-                route: `${def.method} ${def.url}`,
-              },
-            });
-            throw new PolicyDeniedError(decision.reasonCode, decision.reason);
-          }
-        }
+        if (!def.beforeTerms) requireAcceptedTerms(app, principal);
+        if (def.action) requireAllowed(app, principal, def.action, `${def.method} ${def.url}`);
       }
       reply.code(def.status ?? 200); // handlers may override (e.g. 201 for a fresh publish, 202 for a change request)
       const result = await def.handler({

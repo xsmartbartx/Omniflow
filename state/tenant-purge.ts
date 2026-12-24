@@ -20,7 +20,7 @@ const ownedTables = (db: Db): string[] =>
 /** How many rows a purge would take, by table; tables without any are left out. */
 export function ownedRows(db: Db, id: string): Record<string, number> {
   const rows: Record<string, number> = {};
-  for (const table of ownedTables(db).sort()) {
+  for (const table of ownedTables(db).sort((a, b) => a.localeCompare(b))) {
     const n = db.get<{ n: number }>(`SELECT COUNT(*) AS n FROM ${table} WHERE tenant_id = ?`, [id])?.n ?? 0;
     if (n > 0) rows[table] = n;
   }
