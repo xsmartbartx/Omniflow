@@ -43,7 +43,7 @@ Docker Compose reads `.env` next to `docker-compose.yml` (or the file named by `
 | `OMNIFLOW_NEXORA_SIGN_IN_URL` | `https://account.onenexora.com/sso/omniflow` | Where "Continue with NEXORA" goes. |
 | `OMNIFLOW_BILLING_ENABLED` | `false` | Enforce the run quotas without `NEXORA_SYNC_SECRET`. Customer workspaces are then on Free, or on the last plan NEXORA gave them before the secret was removed. |
 | `OMNIFLOW_SIGNUP_VERIFY_EMAIL` | `false` | Hold each new account until its owner follows a link emailed to them (works once, expires in 30 minutes); until then they cannot sign in. Needs `OMNIFLOW_SMTP_URL`, and the server will not start without it. |
-| `OMNIFLOW_SIGNUP_TERMS_URL` | | An `https://` page of terms. With this or the privacy URL set, sign-up requires ticking an acceptance box, and the acceptance (with the URLs agreed to) is recorded on the account's creation event. |
+| `OMNIFLOW_SIGNUP_TERMS_URL` | | An `https://` page of terms. With this or the privacy URL set, sign-up requires ticking an acceptance box, and the acceptance (with the URLs agreed to) is recorded on the account's creation event. People who sign in with NEXORA see this page too, instead of the product site's. |
 | `OMNIFLOW_SIGNUP_PRIVACY_URL` | | An `https://` privacy policy page, handled the same way. |
 | `OMNIFLOW_POLICY_DIR` | `./policies` (`/etc/omniflow/policies` in the image) | Directory of `kind: Policy` documents ([examples](../policies/examples/house-rules.yaml)). A rule that fails to parse stops the server — a broken governance rule is never silently skipped. |
 | `OMNIFLOW_WORKFLOWS_DIR` | `./workflows` (`/app/workflows` in the image) | Where seeded example workflows come from. |

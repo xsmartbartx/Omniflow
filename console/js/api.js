@@ -17,6 +17,13 @@ export function onUnauthenticated(fn) {
   return () => listeners.delete(fn);
 }
 
+const termsListeners = new Set();
+/** Called when the server wants the current terms accepted first. */
+export function onTermsRequired(fn) {
+  termsListeners.add(fn);
+  return () => termsListeners.delete(fn);
+}
+
 async function request(method, path, body, accept = 'application/json') {
   let res;
   try {
@@ -42,6 +49,7 @@ async function request(method, path, body, accept = 'application/json') {
       /* not JSON */
     }
     if (res.status === 401 && !path.startsWith('/v1/auth/login')) for (const fn of listeners) fn();
+    if (err?.code === 'TERMS_NOT_ACCEPTED') for (const fn of termsListeners) fn();
     throw new ApiError(
       res.status,
       err?.code ?? `HTTP_${res.status}`,

@@ -88,7 +88,10 @@ OmniFlow reduces risk; it does not remove your part in it.
 - **Continue with NEXORA.** With `OMNIFLOW_NEXORA_SSO_SECRET` set, anyone with a NEXORA account can make a workspace for their
   organisation, even with `OMNIFLOW_SIGNUP=false`, and `OMNIFLOW_SIGNUP_MAX_TENANTS` does not cap them. The same advice about
   compute and network applies. The sign-in link is signed, lives two minutes, works once and only in the browser
-  that started the sign-in; accounts are never matched by email. See [Plans and billing](billing.md).
+  that started the sign-in; accounts are never matched by email. Each person must accept the current terms before anything else:
+  until then the server lets their session only read who they are, accept, and sign out, and answers every other call with
+  `403 TERMS_NOT_ACCEPTED`. The version, both page addresses and the time are stored and written to the audit log
+  (`auth.terms-accepted`). API keys and password accounts are not asked. See [Plans and billing](billing.md).
 - **Inviting people.** With a mail relay configured, an administrator can invite someone by email (Users, "Invite by email", or
   `POST /v1/users/invite`). The account is created in the inviter's workspace with a random password nobody knows, and the
   invitee chooses their own from a single-use link that works for 7 days (it is the password-reset link; only its hash is
@@ -100,7 +103,9 @@ OmniFlow reduces risk; it does not remove your part in it.
   audit log.
 - **Deleting an account.** The administrator of a self-serve account can delete it from the Account page (or
   `POST /v1/auth/delete-account`) after re-entering their password. It erases the tenant and everything it owns: people,
-  sessions, keys, secrets, workflows, runs, approvals, stored artifacts. A paid subscription must be cancelled first. The
+  sessions, keys, secrets, workflows, runs, approvals, stored artifacts. A workspace made through NEXORA has no password to confirm
+  with, so the operator deletes it on request with `omniflow admin delete-workspace`
+  ([Operations](operations.md#deleting-a-workspace)). In both cases the
   audit log is append-only by design, so it **keeps its events for that tenant, including the email address used to sign
   up**; the chain still verifies. If a deletion request must also remove those events, that needs a decision (and a lawyer),
   see [`lawyer-brief.md`](lawyer-brief.md). `omniflow admin prune` uses the same erasure for unconfirmed sign-ups.

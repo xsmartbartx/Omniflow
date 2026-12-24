@@ -57,5 +57,14 @@ token and returns it. The token names the person, their organisation and their r
 and `approver`, anyone else `viewer`. A workspace administrator can grant other roles in OmniFlow; they stay until the
 person's NEXORA role changes. Password accounts are never matched by email.
 
+After the first sign-in the person accepts the Terms of Service and confirms having read the Privacy Policy; until then their
+session can do nothing else. They are asked again when `TERMS_VERSION` in `gateway/terms.ts` changes. The links go to the
+product site's `terms.html` and `privacy.html`, or to `OMNIFLOW_SIGNUP_TERMS_URL` and `OMNIFLOW_SIGNUP_PRIVACY_URL` when set.
+
 A session lasts `OMNIFLOW_SESSION_TTL_HOURS`. Removing someone from the NEXORA organisation stops new sign-ins, not a session
 already open: disable them under **Users & keys** to end it at once.
+
+## Deleting a workspace
+
+The operator does this on request, with [`omniflow admin delete-workspace`](operations.md#deleting-a-workspace). It does not
+cancel a subscription, so cancel that in NEXORA first; the command refuses a workspace on a paid plan until then.

@@ -629,4 +629,22 @@ CREATE TABLE nexora_sign_ins (
 );
 `,
   },
+  {
+    id: 9,
+    name: 'terms-acceptances',
+    sql: `
+-- Which version of the terms each NEXORA person accepted, the pages they were shown and when. It goes with the workspace;
+-- the audit event auth.terms-accepted stays.
+CREATE TABLE terms_acceptances (
+  user_id TEXT NOT NULL,
+  tenant_id TEXT NOT NULL,
+  version TEXT NOT NULL,
+  terms_url TEXT NOT NULL,
+  privacy_url TEXT NOT NULL,
+  accepted_at TEXT NOT NULL,
+  PRIMARY KEY (user_id, version),
+  FOREIGN KEY (user_id, tenant_id) REFERENCES users (id, tenant_id) ON DELETE CASCADE
+);
+`,
+  },
 ];

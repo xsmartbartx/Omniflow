@@ -15,6 +15,7 @@ import type { Action, Principal } from '../schemas/index.ts';
 import { SESSION_COOKIE } from './auth.ts';
 import type { OmniFlow } from './context.ts';
 import type { RateLimiter } from './rate-limit.ts';
+import { TermsNotAcceptedError, termsToAccept } from './terms.ts';
 
 declare module 'fastify' {
   interface FastifyRequest {
@@ -41,6 +42,8 @@ export interface RouteDef {
   tag: string;
   /** No authentication (health checks, login, signed webhooks). */
   public?: boolean;
+  /** Open to a signed-in person who has not accepted the current terms yet (see terms.ts). Everything else is refused. */
+  beforeTerms?: boolean;
   /** RBAC action checked through the Policy Engine before the handler runs. */
   action?: Action;
   schema?: { params?: object; querystring?: object; body?: object };
@@ -244,6 +247,8 @@ export function registerRoutes(
         reply.header('x-ratelimit-remaining', String(rl.remaining));
         reply.header('x-ratelimit-reset', String(rl.resetSeconds));
         if (wait > 0) throw new RateLimitedError(wait);
+        const terms = def.beforeTerms ? undefined : termsToAccept(app, principal);
+        if (terms) throw new TermsNotAcceptedError(terms);
         if (def.action) {
           const decision = app.policy.decide({ principal, action: def.action, resource: { tenant: principal.tenant } });
           if (decision.effect !== 'allow') {
@@ -334,7 +339,7 @@ export function buildOpenApi(defs: RouteDef[], info: { version: string }): objec
           ? {}
           : {
               '401': { description: 'Authentication required' },
-              '403': { description: 'Not permitted (RBAC or policy)' },
+              '403': { description: 'Not permitted (RBAC or policy), or the terms are not accepted yet' },
             }),
         '429': { description: 'Rate limited' },
       },

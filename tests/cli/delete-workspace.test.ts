@@ -1,0 +1,219 @@
+import { existsSync } from 'node:fs';
+import { join } from 'node:path';
+import { afterEach, describe, expect, it } from 'vitest';
+import { runCli } from '../../cli/main.ts';
+import { type Api, echoStep, makeApi, until, yamlWf } from '../helpers/api.ts';
+import { NEXORA_ENV, nexoraUser, ORG, pushPlan } from '../helpers/nexora.ts';
+
+const TENANT = `nx_${ORG}`;
+const OTHER_ORG = 'org_3SomewhereElse000';
+const PASSWORD = 'a-long-enough-passphrase';
+
+let api: Api;
+afterEach(async () => {
+  await api.stop();
+  api.app.state.close();
+});
+/** A server at work on a real data directory; the command runs beside it on a connection of its own. */
+async function serve() {
+  api = await makeApi({ onDisk: true, env: { ...NEXORA_ENV, OMNIFLOW_SIGNUP: 'true' } });
+}
+async function del(...args: string[]) {
+  let out = '';
+  let err = '';
+  const code = await runCli(
+    ['admin', 'delete-workspace', ...args],
+    { out: (t) => (out += t), err: (t) => (err += t), readStdin: async () => '' },
+    { OMNIFLOW_DATA_DIR: api.dir, OMNIFLOW_LOG_LEVEL: 'silent' },
+    api.dir,
+  );
+  return { code, out, err };
+}
+type Call = Awaited<ReturnType<typeof nexoraUser>>;
+
+/** Publish a workflow, run it to the end and store a file. */
+async function work(call: Call, tenant: string) {
+  const manifest = yamlWf('daily-flow', [echoStep('a', 'x')]);
+  expect((await call('POST', '/v1/workflows', { manifest })).status).toBeLessThan(300);
+  const run = await call('POST', '/v1/workflows/daily-flow/run', {});
+  expect(run.status, run.text).toBeLessThan(300);
+  await until(() => api.app.state.runs.getRun(run.body.run.id)?.status === 'succeeded');
+  api.app.state.artifacts.put(tenant, 'private bytes');
+}
+const stored = (tenant: string) => join(api.dir, 'artifacts', tenant);
+/** Every row in the database, so "nothing changed" means nothing. */
+function snapshot() {
+  const db = api.app.state.db;
+  const tables = db.all<{ name: string }>(
+    "SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%' ORDER BY name",
+  );
+  return Object.fromEntries(tables.map(({ name }) => [name, db.all(`SELECT * FROM ${name}`)]));
+}
+const deletions = () => api.app.state.events.list({ types: ['auth.workspace-deleted'] });
+
+describe('admin delete-workspace', () => {
+  it('shows what it would erase and changes nothing without a confirmation that repeats the id', async () => {
+    await serve();
+    await work(await nexoraUser(api), TENANT);
+    api.app.triggers.stop();
+    api.app.alerts.stop();
+    const before = snapshot();
+    const dry = await del(TENANT);
+    expect(dry.code, dry.err).toBe(0);
+    for (const text of ['Acme', ORG, 'free plan', 'users', 'runs', 'terms_acceptances', `--confirm ${TENANT}`])
+      expect(dry.out).toContain(text);
+    expect(JSON.parse((await del(TENANT, '--json')).out)).toMatchObject({
+      deleted: false,
+      refused: null,
+      rows: { users: 1, runs: 1, nexora_identities: 1 },
+    });
+    expect((await del(TENANT, '--confirm', TENANT, '--dry-run')).code).toBe(0);
+    expect((await del(TENANT, '--confirm', `nx_${OTHER_ORG}`)).code).toBe(2);
+    expect((await del(TENANT, '--confirm')).code).toBe(2);
+    expect(snapshot()).toEqual(before);
+    expect(existsSync(stored(TENANT))).toBe(true);
+  });
+
+  it('erases a NEXORA workspace beside the running server, and nothing of another one', async () => {
+    await serve();
+    const { state } = api.app;
+    const ann = await nexoraUser(api);
+    const other = await nexoraUser(api, { sub: 'user_2', email: 'bob@example.com', org: OTHER_ORG });
+    await work(ann, TENANT);
+    await work(other, `nx_${OTHER_ORG}`);
+    await pushPlan(api, { plan_id: 'free' });
+    await pushPlan(api, { clerk_org_id: OTHER_ORG });
+    const key = await api.key(['admin'], TENANT);
+    expect((await key.get('/v1/workflows')).status).toBe(200);
+    const kept = state.identity.ownedRows(`nx_${OTHER_ORG}`);
+    const events = state.events.count(TENANT);
+
+    const res = await del(TENANT, '--confirm', TENANT);
+    expect(res.code, res.err).toBe(0);
+
+    expect(state.identity.ownedRows(TENANT)).toEqual({});
+    expect(state.identity.getTenant(TENANT)).toBeUndefined();
+    expect(state.nexora.getOrg(ORG)).toBeUndefined();
+    expect(state.nexora.getIdentity(ORG, 'user_1')).toBeUndefined();
+    expect(state.nexora.getCorePlan(ORG)).toBeUndefined();
+    expect(existsSync(stored(TENANT))).toBe(false);
+    expect((await ann('GET', '/v1/auth/me')).status).toBe(401);
+    expect((await key.get('/v1/workflows')).status).toBe(401);
+
+    expect(state.identity.ownedRows(`nx_${OTHER_ORG}`)).toEqual(kept);
+    expect(state.nexora.getCorePlan(OTHER_ORG)?.plan).toBe('pro');
+    expect(existsSync(stored(`nx_${OTHER_ORG}`))).toBe(true);
+    expect((await other('GET', '/v1/workflows')).body.items).toHaveLength(1);
+
+    // one event, in the operator's log; every chain still verifies, the deleted workspace's included
+    expect(deletions().map((e) => [e.tenant, e.data])).toEqual([
+      ['default', { workspace: TENANT, plan: 'free', people: 1, workflows: 1, runs: 1 }],
+    ]);
+    expect(state.events.count(TENANT)).toBe(events);
+    for (const tenant of ['default', TENANT, `nx_${OTHER_ORG}`]) expect(state.events.verify(tenant).ok).toBe(true);
+
+    // the organisation may come back, to an empty workspace and the terms
+    const back = await nexoraUser(api, {}, { acceptTerms: false });
+    expect((await back('GET', '/v1/auth/me')).body.termsToAccept).toBeDefined();
+    await back('POST', '/v1/auth/logout');
+    expect(state.runs.countRuns({ tenant: TENANT })).toBe(0);
+  });
+
+  it('erases a workspace made by sign-up', async () => {
+    await serve();
+    const res = await api.anon.post('/v1/auth/signup', { email: 'own@example.com', password: PASSWORD });
+    const tenant = res.body.principal.tenant as string;
+    const client = await api.login('own@example.com', PASSWORD);
+    expect((await del(tenant, '--confirm', tenant)).code).toBe(0);
+    expect(api.app.state.identity.ownedRows(tenant)).toEqual({});
+    expect((await client.get('/v1/auth/me')).status).toBe(401);
+  });
+
+  it('never deletes the default workspace, one it does not know, or one the operator made', async () => {
+    await serve();
+    api.app.state.identity.createTenant('acme', 'Acme');
+    for (const id of ['default', '_', 'nx_org_nobody', 'acme']) {
+      const res = await del(id, '--confirm', id, '--allow-paid-plan');
+      expect(res.code, id).toBe(2);
+    }
+    expect((await del()).code).toBe(2);
+    expect(api.app.state.identity.listTenants().map((t) => t.id)).toEqual(['default', 'acme']);
+    expect(deletions()).toEqual([]);
+  });
+
+  it('refuses a workspace on a paid plan unless told otherwise', async () => {
+    await serve();
+    await nexoraUser(api);
+    await pushPlan(api);
+    expect((await del(TENANT)).out).toContain('paid pro plan');
+    const refused = await del(TENANT, '--confirm', TENANT);
+    expect(refused.code).toBe(1);
+    expect(refused.err).toContain('does not cancel the subscription');
+    expect(api.app.state.identity.getTenant(TENANT)).toBeDefined();
+    expect(deletions()).toEqual([]);
+
+    expect((await del(TENANT, '--allow-paid-plan', '--confirm', TENANT)).code).toBe(0);
+    expect(api.app.state.identity.getTenant(TENANT)).toBeUndefined();
+    expect(deletions()[0]?.data.plan).toBe('pro');
+  });
+
+  it('refuses while a run is unfinished, and works once it is cancelled', async () => {
+    await serve();
+    const call = await nexoraUser(api);
+    const manifest = yamlWf('slow-flow', [{ id: 'pause', type: 'wait', duration: '1h' }]);
+    const published = await call('POST', '/v1/workflows', { manifest });
+    expect(published.status, published.text).toBeLessThan(300);
+    const run = (await call('POST', '/v1/workflows/slow-flow/run', {})).body.run.id;
+    const refused = await del(TENANT, '--confirm', TENANT);
+    expect(refused.code).toBe(1);
+    expect(refused.err).toContain('1 unfinished run');
+    expect(api.app.state.runs.getRun(run)).toBeDefined();
+
+    expect((await call('POST', `/v1/runs/${run}/cancel`, {})).status).toBeLessThan(300);
+    await until(() => api.app.state.runs.getRun(run)?.status === 'cancelled');
+    expect((await del(TENANT, '--confirm', TENANT)).code).toBe(0);
+  });
+
+  it('removes what a request in progress wrote just after, and finishes an interrupted deletion', async () => {
+    await serve();
+    await nexoraUser(api);
+    const { state } = api.app;
+    const late = () => {
+      state.kv.set(TENANT, 'late', 'x');
+      state.artifacts.put(TENANT, 'late bytes');
+    };
+    const running = del(TENANT, '--confirm', TENANT);
+    await until(() => state.identity.getTenant(TENANT) === undefined);
+    late();
+    expect((await running).code).toBe(0);
+    expect(state.identity.ownedRows(TENANT)).toEqual({});
+    expect(existsSync(stored(TENANT))).toBe(false);
+
+    late();
+    const left = await del(TENANT);
+    expect(left.code).toBe(0);
+    expect(left.out).toContain('was deleted before');
+    expect(state.identity.ownedRows(TENANT)).not.toEqual({});
+    expect((await del(TENANT, '--confirm', TENANT)).code).toBe(0);
+    expect(state.identity.ownedRows(TENANT)).toEqual({});
+    expect(existsSync(stored(TENANT))).toBe(false);
+    expect(deletions()).toHaveLength(1);
+    expect((await del(TENANT)).code).toBe(2);
+  });
+
+  it('lets verify-audit notice tampering in the log of a deleted workspace', async () => {
+    await serve();
+    await nexoraUser(api);
+    await del(TENANT, '--confirm', TENANT);
+    const verify = () =>
+      runCli(
+        ['admin', 'verify-audit'],
+        { out: () => {}, err: () => {}, readStdin: async () => '' },
+        { OMNIFLOW_DATA_DIR: api.dir, OMNIFLOW_LOG_LEVEL: 'silent' },
+      );
+    expect(await verify()).toBe(0);
+    api.app.state.db.exec('DROP TRIGGER events_no_update');
+    api.app.state.db.run(`UPDATE events SET data = '{}' WHERE tenant_id = ?`, [TENANT]);
+    expect(await verify()).toBe(1);
+  });
+});
