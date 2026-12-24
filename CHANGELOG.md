@@ -11,7 +11,8 @@ All notable changes to OmniFlow are recorded here. The format follows
 - **Outbound run webhooks** (`OMNIFLOW_RUN_WEBHOOKS`): signed, durable, retried POSTs when runs finish, plus
   `GET /v1/webhooks/deliveries`. See [API → Outbound webhooks](docs/api.md#outbound-webhooks).
 - **Continue with NEXORA** (`OMNIFLOW_NEXORA_SSO_SECRET`): sign in with a NEXORA account and work in the organisation's own
-  workspace, on the plan it bought. See [Plans and billing](docs/billing.md).
+  workspace, on the plan it bought. A sign-in completes only in the browser that started it, so NEXORA's account app must
+  pass `state` through. See [Plans and billing](docs/billing.md).
 - `X-RateLimit-Limit`, `-Remaining` and `-Reset` headers on authenticated API responses.
 - Wildcard (`*`) workflow search and a last-run filter in the console.
 

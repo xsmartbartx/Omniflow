@@ -164,6 +164,18 @@ export function sessionCookie(token: string, maxAgeSeconds: number, secure: bool
 export const clearSessionCookie = (secure: boolean) =>
   `${SESSION_COOKIE}=; Path=/; HttpOnly; SameSite=Strict; Max-Age=0${secure ? '; Secure' : ''}`;
 
+/**
+ * The state of a NEXORA sign-in this browser started. Lax, because the browser comes back from another site; the
+ * __Host- prefix (HTTPS only) makes it accept the cookie from this exact host alone.
+ */
+const ssoStateName = (secure: boolean) => `${secure ? '__Host-' : ''}omf_nexora_state`;
+export function ssoStateCookie(state: string, maxAgeSeconds: number, secure: boolean): string {
+  return `${ssoStateName(secure)}=${state}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${maxAgeSeconds}${secure ? '; Secure' : ''}`;
+}
+export const clearSsoStateCookie = (secure: boolean) => ssoStateCookie('', 0, secure);
+export const readSsoState = (header: string | undefined, secure: boolean): string =>
+  parseCookies(header)[ssoStateName(secure)] ?? '';
+
 const MUTATING = new Set(['POST', 'PUT', 'PATCH', 'DELETE']);
 
 export function authenticate(app: OmniFlow, req: FastifyRequest): Principal {

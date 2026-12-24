@@ -48,7 +48,9 @@ to the workspace's audit log as `billing.plan-changed`.
 ## Sign-in
 
 `https://account.onenexora.com/sso/omniflow` sends a signed-in NEXORA user to `GET /v1/auth/nexora` with a token that lives two
-minutes and works once. It names the person, their organisation and their role: an organisation administrator becomes `admin`
+minutes and works once. A sign-in completes only in the browser that started it: without `state`, `GET /v1/auth/nexora` stores
+a random one in a 10-minute cookie and sends the browser to that address with `?state=`; the account app signs it into the
+token and returns it. The token names the person, their organisation and their role: an organisation administrator becomes `admin`
 and `approver`, anyone else `viewer`. A workspace administrator can grant other roles in OmniFlow; they stay until the
 person's NEXORA role changes. Password accounts are never matched by email.
 
