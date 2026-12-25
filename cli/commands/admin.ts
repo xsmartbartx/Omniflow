@@ -58,6 +58,7 @@ function open(ctx: CliContext) {
   const state = openState(stateOptionsFor(dataDir));
   const auth = new Authenticator(state, {
     sessionTtlHours: config.sessionTtlHours,
+    storage: config.adapters.storage,
     log: createLogger({ level: 'silent' }),
   });
   return { config, state, auth, dataDir };
