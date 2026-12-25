@@ -28,7 +28,7 @@ All notable changes to OmniFlow are recorded here. The format follows
   account.
 - `file-*` steps keep each workspace's files in a directory of its own, under `OMNIFLOW_WORKSPACE_STORAGE_DIR` (default
   `<data dir>/workspace-files`). The `default` workspace keeps using `OMNIFLOW_STORAGE_DIR`. If your other workspaces already have
-  files there, move them. Deleting an account also erases its files. The server does not start if one of the two directories is
+  files there, move them. Deleting an account or a workspace also erases its files. The server does not start if one of the two directories is
   inside the other. See [Configuration](docs/configuration.md).
 
 ### Removed (breaking)

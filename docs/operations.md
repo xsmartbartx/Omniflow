@@ -128,9 +128,11 @@ omniflow admin delete-workspace nx_org_123                        # shows what w
 omniflow admin delete-workspace nx_org_123 --confirm nx_org_123   # erases it for good
 ```
 
+Run it with the server's own settings: `OMNIFLOW_WORKSPACE_STORAGE_DIR` tells it where the workspace's files are.
+
 First make sure that the request comes from an administrator of that workspace, and offer them their data export (the Account
 page). The server can keep running. The command erases people, sessions, API keys, secrets, workflows, runs, approvals, stored
-artifacts, and the link to the NEXORA organisation. If it is interrupted, run it again: it finishes the job.
+artifacts, files written by `file-*` steps, and the link to the NEXORA organisation. If it is interrupted, run it again: it finishes the job.
 
 It refuses:
 
@@ -146,7 +148,6 @@ What stays:
   `doctor` and `restore` check the chains of deleted workspaces too. The deletion itself is recorded in the `default` workspace's log
   as `auth.workspace-deleted`, with the workspace id, plan and counts.
 - **Backups made earlier.** They hold the workspace until you prune them. After restoring one, delete the workspace again.
-- **Files written by `file-*` steps** under `OMNIFLOW_STORAGE_DIR`. They are not recorded per workspace.
 
 Someone from the same NEXORA organisation who signs in again gets a new, empty workspace with the same id.
 

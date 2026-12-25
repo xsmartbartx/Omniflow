@@ -1,8 +1,11 @@
 import { existsSync } from 'node:fs';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
+import { createStorageCapabilities, hasWorkspaceFiles } from '../../capabilities/index.ts';
 import { runCli } from '../../cli/main.ts';
 import { type Api, echoStep, makeApi, until, yamlWf } from '../helpers/api.ts';
+import { makeCtx } from '../helpers/ctx.ts';
+import { writeFileStep } from '../helpers/files.ts';
 import { NEXORA_ENV, nexoraUser, ORG, pushPlan } from '../helpers/nexora.ts';
 
 const TENANT = `nx_${ORG}`;
@@ -49,6 +52,7 @@ function snapshot() {
   );
   return Object.fromEntries(tables.map(({ name }) => [name, db.all(`SELECT * FROM ${name}`)]));
 }
+const hasFiles = (tenant: string) => hasWorkspaceFiles(api.app.config.adapters.storage, tenant);
 const deletions = () => api.app.state.events.list({ types: ['auth.workspace-deleted'] });
 
 describe('admin delete-workspace', () => {
@@ -119,6 +123,22 @@ describe('admin delete-workspace', () => {
     expect(state.runs.countRuns({ tenant: TENANT })).toBe(0);
   });
 
+  it('erases the files its steps wrote, and says beforehand whether there are any', async () => {
+    await serve();
+    await nexoraUser(api);
+    await nexoraUser(api, { sub: 'user_2', email: 'bob@example.com', org: OTHER_ORG });
+    expect((await del(TENANT)).out).toContain('file-* steps wrote (none)');
+    await writeFileStep(api, TENANT, 'report.txt', 'a');
+    await writeFileStep(api, `nx_${OTHER_ORG}`, 'report.txt', 'b');
+    await writeFileStep(api, 'default', 'report.txt', 'own');
+    expect((await del(TENANT)).out).toContain('file-* steps wrote (there are some)');
+    expect(JSON.parse((await del(TENANT, '--json')).out)).toMatchObject({ files: true });
+    expect(hasFiles(TENANT)).toBe(true);
+
+    expect((await del(TENANT, '--confirm', TENANT)).code).toBe(0);
+    expect([TENANT, `nx_${OTHER_ORG}`, 'default'].map(hasFiles)).toEqual([false, true, true]);
+  });
+
   it('erases a workspace made by sign-up', async () => {
     await serve();
     const res = await api.anon.post('/v1/auth/signup', { email: 'own@example.com', password: PASSWORD });
@@ -178,18 +198,24 @@ describe('admin delete-workspace', () => {
     await serve();
     await nexoraUser(api);
     const { state } = api.app;
+    const [write] = createStorageCapabilities(api.app.config.adapters).filter(
+      (c) => c.declaration.name === 'file-write',
+    );
+    const lateFile = () => write!.execute(makeCtx({ tenant: TENANT }), { path: 'late.txt', content: 'x' });
     const late = () => {
       state.kv.set(TENANT, 'late', 'x');
       state.artifacts.put(TENANT, 'late bytes');
+      return lateFile();
     };
     const running = del(TENANT, '--confirm', TENANT);
     await until(() => state.identity.getTenant(TENANT) === undefined);
-    late();
+    await late();
     expect((await running).code).toBe(0);
     expect(state.identity.ownedRows(TENANT)).toEqual({});
     expect(existsSync(stored(TENANT))).toBe(false);
 
-    late();
+    expect(hasFiles(TENANT)).toBe(false);
+    await late();
     const left = await del(TENANT);
     expect(left.code).toBe(0);
     expect(left.out).toContain('was deleted before');
@@ -197,8 +223,15 @@ describe('admin delete-workspace', () => {
     expect((await del(TENANT, '--confirm', TENANT)).code).toBe(0);
     expect(state.identity.ownedRows(TENANT)).toEqual({});
     expect(existsSync(stored(TENANT))).toBe(false);
+    expect(hasFiles(TENANT)).toBe(false);
     expect(deletions()).toHaveLength(1);
     expect((await del(TENANT)).code).toBe(2);
+
+    // files alone count as something left
+    await lateFile();
+    expect((await del(TENANT)).out).toContain('stored files');
+    expect((await del(TENANT, '--confirm', TENANT)).code).toBe(0);
+    expect(hasFiles(TENANT)).toBe(false);
   });
 
   it('lets verify-audit notice tampering in the log of a deleted workspace', async () => {

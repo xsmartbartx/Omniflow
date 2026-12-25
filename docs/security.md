@@ -103,7 +103,7 @@ OmniFlow reduces risk; it does not remove your part in it.
   audit log.
 - **Deleting an account.** The administrator of a self-serve account can delete it from the Account page (or
   `POST /v1/auth/delete-account`) after re-entering their password. It erases the tenant and everything it owns: people,
-  sessions, keys, secrets, workflows, runs, approvals, stored artifacts. A workspace made through NEXORA has no password to confirm
+  sessions, keys, secrets, workflows, runs, approvals, stored artifacts and files written by `file-*` steps. A workspace made through NEXORA has no password to confirm
   with, so the operator deletes it on request with `omniflow admin delete-workspace`
   ([Operations](operations.md#deleting-a-workspace)). In both cases the
   audit log is append-only by design, so it **keeps its events for that tenant, including the email address used to sign
