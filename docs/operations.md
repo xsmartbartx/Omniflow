@@ -24,7 +24,8 @@ no queue, no cache, no separate database server.
   repeated. Stop with `SIGTERM` (Docker/systemd/Kubernetes do): it stops taking work, lets in-flight steps
   finish (up to 15 s), checkpoints the database and exits.
 - **State** lives in the data directory: `omniflow.db` (+ `-wal`/`-shm` while running), `artifacts/` (large
-  step outputs, content-addressed), `master.key` if you did not supply one.
+  step outputs, content-addressed), `files/` and `workspace-files/` (what `file-*` steps wrote, in the `default` workspace and in
+  the others), `master.key` if you did not supply one.
 
 ## Deploy
 

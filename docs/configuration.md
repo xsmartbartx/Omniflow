@@ -71,7 +71,8 @@ Docker Compose reads `.env` next to `docker-compose.yml` (or the file named by `
 
 | Variable | Default | |
 |---|---|---|
-| `OMNIFLOW_STORAGE_DIR` | `<data dir>/files` | Root that the `file-*` capabilities are confined to. |
+| `OMNIFLOW_STORAGE_DIR` | `<data dir>/files` | Root that the `file-*` capabilities are confined to in the `default` workspace. |
+| `OMNIFLOW_WORKSPACE_STORAGE_DIR` | `<data dir>/workspace-files` | Holds one directory for each other workspace, which its `file-*` steps are confined to. The server does not start if this directory and `OMNIFLOW_STORAGE_DIR` are the same or one is inside the other. |
 | `OMNIFLOW_DATASOURCES` | `{}` | JSON `name → URL` (`postgres://…` or `sqlite:///path`). Enables `database-query` / `database-command`. |
 | `OMNIFLOW_SMTP_URL` / `OMNIFLOW_SMTP_FROM` | | SMTP connection (`smtps://user:pass@host:465`) and sender. Enables `notify-email`, and the "Forgot your password?" email reset on the sign-in page (standalone mode). |
 | `OMNIFLOW_LLM_API_KEY` (or `ANTHROPIC_API_KEY`) | | Enables `llm-inference` and AI authoring (Planner, script importer). |

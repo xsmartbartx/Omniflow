@@ -1,5 +1,5 @@
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
-import { join, resolve } from 'node:path';
+import { existsSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from 'node:fs';
+import { basename, dirname, join, resolve, sep } from 'node:path';
 import type { AdapterConfig } from '../capabilities/index.ts';
 import { defaultAdapterConfig } from '../capabilities/index.ts';
 import { type LogLevel, OmniflowError } from '../core/index.ts';
@@ -87,6 +87,27 @@ function resolveMasterKey(
   return { masterKey, masterKeySource: 'generated' };
 }
 
+/** A path as the file system knows it: symlinks resolved as far as it exists. */
+function realPathOf(path: string): string {
+  if (existsSync(path)) return realpathSync(path);
+  const parent = dirname(path);
+  return parent === path ? path : join(realPathOf(parent), basename(path));
+}
+
+/** Where `file-*` steps keep their files: the operator's workspace in one directory, every other one beside it. */
+function storageRoots(env: Env, cwd: string, dataDir: string): { root: string; workspacesRoot: string } {
+  const root = resolve(cwd, env.OMNIFLOW_STORAGE_DIR ?? join(dataDir, 'files'));
+  const workspacesRoot = resolve(cwd, env.OMNIFLOW_WORKSPACE_STORAGE_DIR ?? join(dataDir, 'workspace-files'));
+  const [a, b] = [realPathOf(root), realPathOf(workspacesRoot)];
+  const holds = (outer: string, inner: string) => inner === outer || inner.startsWith(join(outer, sep));
+  if (holds(a, b) || holds(b, a))
+    fail(
+      'OMNIFLOW_WORKSPACE_STORAGE_DIR',
+      `and OMNIFLOW_STORAGE_DIR must be separate directories, neither inside the other (got '${workspacesRoot}' and '${root}')`,
+    );
+  return { root, workspacesRoot };
+}
+
 function buildAdapters(env: Env, cwd: string, dataDir: string): AdapterConfig {
   const defaults = defaultAdapterConfig();
   const allowedCommands = (env.OMNIFLOW_SHELL_ALLOWED_COMMANDS ?? '')
@@ -99,7 +120,7 @@ function buildAdapters(env: Env, cwd: string, dataDir: string): AdapterConfig {
     ...defaults,
     allowPrivateNetworks: bool(env, 'OMNIFLOW_ALLOW_PRIVATE_EGRESS', false),
     shell: { ...defaults.shell, allowedCommands, scratchRoot: join(dataDir, 'scratch') },
-    storage: { ...defaults.storage, root: resolve(cwd, env.OMNIFLOW_STORAGE_DIR ?? join(dataDir, 'files')) },
+    storage: { ...defaults.storage, ...storageRoots(env, cwd, dataDir) },
     datasources: json<Record<string, string>>(env, 'OMNIFLOW_DATASOURCES', {}),
     channels: json<Record<string, string>>(env, 'OMNIFLOW_CHANNELS', {}),
     email: {

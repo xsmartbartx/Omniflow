@@ -117,7 +117,11 @@ export function createOmniflow(config: Config, overrides: OmniflowOverrides = {}
   });
   const triggers = new TriggerManager({ state, runService: runs, orchestrator, broker, registry, clock, log });
   const approvals = new ApprovalService({ state, orchestrator, policy, clock });
-  const auth = new Authenticator(state, { sessionTtlHours: config.sessionTtlHours, log });
+  const auth = new Authenticator(state, {
+    sessionTtlHours: config.sessionTtlHours,
+    storage: config.adapters.storage,
+    log,
+  });
   if (nexoraService) auth.tenantGuard = (t) => nexoraService.isTenantActive(t);
   const metrics = createMetrics(state, {
     version: config.version,

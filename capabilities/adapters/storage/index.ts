@@ -1,9 +1,13 @@
 import { createHash } from 'node:crypto';
+import { existsSync, rmSync } from 'node:fs';
 import { mkdir, readdir, readFile, realpath, rename, rm, stat, writeFile } from 'node:fs/promises';
-import { dirname, join, relative, resolve, sep } from 'node:path';
+import { basename, dirname, join, relative, resolve, sep } from 'node:path';
 import type { CapabilityDeclaration } from '../../../schemas/index.ts';
 import { type CapabilityAdapter, CapabilityError } from '../../contract/types.ts';
 import type { AdapterConfig } from '../config.ts';
+
+type StorageConfig = AdapterConfig['storage'];
+const OPERATOR_WORKSPACE = 'default';
 
 const base = {
   version: '1.0.0',
@@ -33,17 +37,48 @@ function denied(path: string): CapabilityError {
 }
 
 /**
- * File operations confined to one directory. Paths are resolved against the root and re-checked
+ * The directory a workspace's `file-*` steps are confined to. It depends only on the workspace the server runs the
+ * step for, never on the step's input. The hash keeps two ids apart that read the same once made safe for a file name.
+ */
+function workspaceDir(storage: StorageConfig, tenant: string): string {
+  if (!tenant) throw new Error('File storage needs the workspace of the run');
+  if (tenant === OPERATOR_WORKSPACE) return resolve(storage.root);
+  const readable = tenant.replace(/[^A-Za-z0-9_-]/g, '_').slice(0, 64);
+  const hash = createHash('sha256').update(tenant).digest('hex').slice(0, 16);
+  return join(resolve(storage.workspacesRoot), `${readable}-${hash}`);
+}
+
+/** Whether a workspace has a directory of files on disk, whatever the database says. */
+export function hasWorkspaceFiles(storage: StorageConfig, tenant: string): boolean {
+  return existsSync(workspaceDir(storage, tenant));
+}
+
+/** Destroy every file the `file-*` steps of a deleted workspace wrote. The operator's own workspace is never deleted. */
+export function eraseWorkspaceFiles(storage: StorageConfig, tenant: string): void {
+  if (tenant === OPERATOR_WORKSPACE) throw new Error("The files of the 'default' workspace are not erased");
+  rmSync(workspaceDir(storage, tenant), { recursive: true, force: true });
+}
+
+/**
+ * File operations confined to one directory per workspace. Paths are resolved against it and re-checked
  * after resolving symlinks, so neither `../` nor a planted symlink can reach outside it.
  */
 export function createStorageCapabilities(config: AdapterConfig): CapabilityAdapter[] {
-  const root = resolve(config.storage.root);
   const maxBytes = config.storage.maxFileBytes;
 
-  async function safePath(path: string, opts: { mustExist?: boolean } = {}): Promise<string> {
+  /** The workspace's directory, created on first use, with symlinks above it resolved. */
+  async function realRootOf(tenant: string): Promise<string> {
+    const dir = workspaceDir(config.storage, tenant);
+    await mkdir(dir, { recursive: true });
+    const real = await realpath(dir);
+    // the operator may point their own root elsewhere with a link; a customer's directory is never one
+    if (tenant !== OPERATOR_WORKSPACE && real !== join(await realpath(dirname(dir)), basename(dir))) throw denied('.');
+    return real;
+  }
+
+  async function safePath(tenant: string, path: string, opts: { mustExist?: boolean } = {}): Promise<string> {
     if (path.includes('\0')) throw denied(path);
-    await mkdir(root, { recursive: true });
-    const realRoot = await realpath(root);
+    const realRoot = await realRootOf(tenant);
     const target = resolve(realRoot, path.replace(/^\/+/, ''));
     if (!isInside(target, realRoot)) throw denied(path);
     await assertNoSymlinkEscape(target, realRoot, path);
@@ -110,8 +145,8 @@ export function createStorageCapabilities(config: AdapterConfig): CapabilityAdap
       failureModes,
       dryRun: 'execute',
     } as CapabilityDeclaration,
-    async execute(_ctx, input: { path: string; encoding?: string }) {
-      const file = await safePath(input.path, { mustExist: true });
+    async execute(ctx, input: { path: string; encoding?: string }) {
+      const file = await safePath(ctx.tenant, input.path, { mustExist: true });
       const info = await stat(file);
       if (info.size > maxBytes)
         throw new CapabilityError('FILE_TOO_LARGE', `File is ${info.size} bytes; the limit is ${maxBytes}`, {
@@ -168,9 +203,9 @@ export function createStorageCapabilities(config: AdapterConfig): CapabilityAdap
       failureModes,
       dryRun: 'execute',
     } as CapabilityDeclaration,
-    async execute(_ctx, input: { path?: string; recursive?: boolean; maxEntries?: number }) {
-      const dir = await safePath(input.path ?? '.', { mustExist: true });
-      const realRoot = await realpath(root);
+    async execute(ctx, input: { path?: string; recursive?: boolean; maxEntries?: number }) {
+      const dir = await safePath(ctx.tenant, input.path ?? '.', { mustExist: true });
+      const realRoot = await realRootOf(ctx.tenant);
       const limit = input.maxEntries ?? 1000;
       const entries: Array<{ path: string; type: 'file' | 'directory'; size: number }> = [];
       let truncated = false;
@@ -237,14 +272,14 @@ export function createStorageCapabilities(config: AdapterConfig): CapabilityAdap
         created: false,
       };
     },
-    async execute(_ctx, input: { path: string; content: string; encoding?: string; overwrite?: boolean }) {
+    async execute(ctx, input: { path: string; content: string; encoding?: string; overwrite?: boolean }) {
       const buf = decode(input.content, input.encoding ?? 'utf8');
       if (buf.length > maxBytes)
         throw new CapabilityError('FILE_TOO_LARGE', `Content is ${buf.length} bytes; the limit is ${maxBytes}`, {
           errorClass: 'contract',
           retryable: false,
         });
-      const file = await safePath(input.path);
+      const file = await safePath(ctx.tenant, input.path);
       const sha256 = createHash('sha256').update(buf).digest('hex');
       let existing: Buffer | undefined;
       try {
@@ -291,8 +326,8 @@ export function createStorageCapabilities(config: AdapterConfig): CapabilityAdap
       dryRun: 'simulate',
     } as CapabilityDeclaration,
     simulate: () => ({ deleted: false }),
-    async execute(_ctx, input: { path: string }) {
-      const file = await safePath(input.path);
+    async execute(ctx, input: { path: string }) {
+      const file = await safePath(ctx.tenant, input.path);
       try {
         const st = await stat(file);
         if (st.isDirectory())

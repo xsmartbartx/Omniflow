@@ -26,6 +26,10 @@ All notable changes to OmniFlow are recorded here. The format follows
 - `omniflow admin verify-audit`, `doctor` and `restore` also check the audit chains of deleted workspaces.
 - The product site shows the public beta: the Free, Pro and Team plans with their prices, and "Start free" through a NEXORA
   account.
+- `file-*` steps keep each workspace's files in a directory of its own, under `OMNIFLOW_WORKSPACE_STORAGE_DIR` (default
+  `<data dir>/workspace-files`). The `default` workspace keeps using `OMNIFLOW_STORAGE_DIR`. If your other workspaces already have
+  files there, move them. Deleting an account also erases its files. The server does not start if one of the two directories is
+  inside the other. See [Configuration](docs/configuration.md).
 
 ### Removed (breaking)
 
