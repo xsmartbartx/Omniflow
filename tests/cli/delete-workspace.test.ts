@@ -1,8 +1,11 @@
 import { existsSync } from 'node:fs';
 import { join } from 'node:path';
-import { afterEach, describe, expect, it } from 'vitest';
+import { DatabaseSync } from 'node:sqlite';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createStorageCapabilities, hasWorkspaceFiles } from '../../capabilities/index.ts';
 import { runCli } from '../../cli/main.ts';
+import { ArtifactStore } from '../../state/artifact-store.ts';
+import { IdentityStore } from '../../state/identity-store.ts';
 import { type Api, echoStep, makeApi, until, yamlWf } from '../helpers/api.ts';
 import { makeCtx } from '../helpers/ctx.ts';
 import { writeFileStep } from '../helpers/files.ts';
@@ -14,6 +17,7 @@ const PASSWORD = 'a-long-enough-passphrase';
 
 let api: Api;
 afterEach(async () => {
+  vi.restoreAllMocks();
   await api.stop();
   api.app.state.close();
 });
@@ -232,6 +236,45 @@ describe('admin delete-workspace', () => {
     expect((await del(TENANT)).out).toContain('stored files');
     expect((await del(TENANT, '--confirm', TENANT)).code).toBe(0);
     expect(hasFiles(TENANT)).toBe(false);
+  });
+
+  it('erases files while nobody can sign in to a new workspace with the same id', async () => {
+    await serve();
+    await nexoraUser(api);
+    const locked: boolean[] = [];
+    const erase = ArtifactStore.prototype.eraseTenantFiles;
+    vi.spyOn(ArtifactStore.prototype, 'eraseTenantFiles').mockImplementation(function (this: ArtifactStore, id) {
+      const other = new DatabaseSync(join(api.dir, 'omniflow.db'), { timeout: 0 });
+      try {
+        other.exec('BEGIN IMMEDIATE');
+        other.exec('ROLLBACK');
+        locked.push(false);
+      } catch {
+        locked.push(true);
+      } finally {
+        other.close();
+      }
+      erase.call(this, id);
+    });
+    expect((await del(TENANT, '--confirm', TENANT)).code).toBe(0);
+    expect(locked).toEqual([true, true]); // the deletion itself, and the pass after it
+  });
+
+  it('erases nothing, and says so, when the workspace came back before the second attempt', async () => {
+    await serve();
+    await nexoraUser(api);
+    await writeFileStep(api, TENANT, 'new.txt', 'new');
+    api.app.triggers.stop();
+    api.app.alerts.stop();
+    const before = snapshot();
+    // the command looks once before the organisation signs in again, and once after
+    vi.spyOn(IdentityStore.prototype, 'getTenant').mockReturnValueOnce(undefined);
+    const res = await del(TENANT, '--confirm', TENANT);
+    expect(res.code).toBe(1);
+    expect(res.err).toContain('exists again');
+    expect(res.out).not.toContain('erased');
+    expect(snapshot()).toEqual(before);
+    expect(hasFiles(TENANT)).toBe(true);
   });
 
   it('lets verify-audit notice tampering in the log of a deleted workspace', async () => {

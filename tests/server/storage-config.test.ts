@@ -37,4 +37,25 @@ describe('where file steps keep their files', () => {
       ).toThrow(/separate directories/);
     expect(() => storage({ OMNIFLOW_STORAGE_DIR: join(dir, 'data') })).toThrow(/separate directories/);
   });
+
+  it('refuses a link to nothing anywhere on either path, and accepts directories that do not exist yet', () => {
+    const later = join(dir, 'later');
+    symlinkSync(later, join(dir, 'dangling'));
+    symlinkSync(join(dir, 'loop'), join(dir, 'loop'));
+    for (const path of ['dangling', 'dangling/deep/er', 'loop']) {
+      expect(() => storage({ OMNIFLOW_STORAGE_DIR: path }), path).toThrow(
+        /OMNIFLOW_STORAGE_DIR.*target does not exist/,
+      );
+      expect(() => storage({ OMNIFLOW_WORKSPACE_STORAGE_DIR: path }), path).toThrow(
+        /OMNIFLOW_WORKSPACE_STORAGE_DIR.*target does not exist/,
+      );
+    }
+    expect(storage({ OMNIFLOW_STORAGE_DIR: 'not/yet/there' }).root).toBe(join(dir, 'not/yet/there'));
+    // once the target exists, the link counts as the directory it leads to
+    mkdirSync(later);
+    expect(storage({ OMNIFLOW_STORAGE_DIR: 'dangling' }).root).toBe(join(dir, 'dangling'));
+    expect(() => storage({ OMNIFLOW_STORAGE_DIR: 'dangling', OMNIFLOW_WORKSPACE_STORAGE_DIR: 'later' })).toThrow(
+      /separate directories/,
+    );
+  });
 });

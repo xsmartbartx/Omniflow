@@ -117,6 +117,21 @@ Stored secrets are encrypted with `OMNIFLOW_MASTER_KEY`. A backup contains the c
 re-encrypted under the new key; when `doctor` reports none are left on an older key, remove
 `OMNIFLOW_PREVIOUS_MASTER_KEYS`.
 
+## Files of each workspace
+
+`file-*` steps in the `default` workspace use `OMNIFLOW_STORAGE_DIR`. Every other workspace has a directory of its own under
+`OMNIFLOW_WORKSPACE_STORAGE_DIR`, named after its id: at most 64 characters, anything but letters, digits, `_` and `-` replaced by
+`_`, then `-` and the first 16 characters of the id's SHA-256. For `nx_org_123` that is `nx_org_123-ce415c08956312a0`:
+
+```bash
+id=nx_org_123
+echo "$(printf %s "$id" | tr -c 'A-Za-z0-9_-' _ | cut -c1-64)-$(printf %s "$id" | sha256sum | cut -c1-16)"
+```
+
+Before workspaces had their own directories, all of them wrote to `OMNIFLOW_STORAGE_DIR`. To hand such files to their workspace, stop
+the server, create that directory and move them into it with the same path below it (`files/reports/q1.txt` becomes
+`workspace-files/nx_org_123-ce415c08956312a0/reports/q1.txt`). They must belong to the user that the server runs as.
+
 ## Deleting a workspace
 
 When a customer asks for their workspace to be deleted, erase it on the server host. The command works for workspaces made by

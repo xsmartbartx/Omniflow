@@ -351,6 +351,13 @@ describe('file capabilities keep workspaces apart', () => {
     expect(await err(as('')('file-list', all))).toBeInstanceOf(Error);
   });
 
+  it('names the directory as the operations guide says', async () => {
+    await as('nx_org_123')('file-write', { path: 'x.txt', content: 'x' });
+    const name = 'nx_org_123-ce415c08956312a0';
+    expect(readdirSync(storage.workspacesRoot)).toContain(name);
+    expect(readFileSync('docs/operations.md', 'utf8')).toContain(`For \`nx_org_123\` that is \`${name}\``);
+  });
+
   it('erases the files of one workspace only, and never those of the operator', async () => {
     await a('file-write', { path: 'keep.txt', content: 'a' });
     await b('file-write', { path: 'gone.txt', content: 'b' });

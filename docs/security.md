@@ -105,7 +105,8 @@ OmniFlow reduces risk; it does not remove your part in it.
   `POST /v1/auth/delete-account`) after re-entering their password. It erases the tenant and everything it owns: people,
   sessions, keys, secrets, workflows, runs, approvals, stored artifacts and files written by `file-*` steps. A workspace made through NEXORA has no password to confirm
   with, so the operator deletes it on request with `omniflow admin delete-workspace`
-  ([Operations](operations.md#deleting-a-workspace)). In both cases the
+  ([Operations](operations.md#deleting-a-workspace)). A `file-*` step still running when an administrator deletes their own account can
+  write a file just afterwards. `omniflow admin delete-workspace` with that workspace's id then removes it. In both cases the
   audit log is append-only by design, so it **keeps its events for that tenant, including the email address used to sign
   up**; the chain still verifies. If a deletion request must also remove those events, that needs a decision (and a lawyer),
   see [`lawyer-brief.md`](lawyer-brief.md). `omniflow admin prune` uses the same erasure for unconfirmed sign-ups.

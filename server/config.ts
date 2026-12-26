@@ -1,4 +1,4 @@
-import { existsSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from 'node:fs';
+import { existsSync, lstatSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from 'node:fs';
 import { basename, dirname, join, resolve, sep } from 'node:path';
 import type { AdapterConfig } from '../capabilities/index.ts';
 import { defaultAdapterConfig } from '../capabilities/index.ts';
@@ -87,18 +87,24 @@ function resolveMasterKey(
   return { masterKey, masterKeySource: 'generated' };
 }
 
-/** A path as the file system knows it: symlinks resolved as far as it exists. */
-function realPathOf(path: string): string {
+/**
+ * A path as the file system knows it: symlinks resolved as far as it exists. A link to nothing is refused, because
+ * nobody can tell where it will lead once its target is created.
+ */
+function realPathOf(name: string, path: string): string {
   if (existsSync(path)) return realpathSync(path);
+  if (lstatSync(path, { throwIfNoEntry: false }))
+    fail(name, `goes through '${path}', a link whose target does not exist`);
   const parent = dirname(path);
-  return parent === path ? path : join(realPathOf(parent), basename(path));
+  return parent === path ? path : join(realPathOf(name, parent), basename(path));
 }
 
 /** Where `file-*` steps keep their files: the operator's workspace in one directory, every other one beside it. */
 function storageRoots(env: Env, cwd: string, dataDir: string): { root: string; workspacesRoot: string } {
   const root = resolve(cwd, env.OMNIFLOW_STORAGE_DIR ?? join(dataDir, 'files'));
   const workspacesRoot = resolve(cwd, env.OMNIFLOW_WORKSPACE_STORAGE_DIR ?? join(dataDir, 'workspace-files'));
-  const [a, b] = [realPathOf(root), realPathOf(workspacesRoot)];
+  const a = realPathOf('OMNIFLOW_STORAGE_DIR', root);
+  const b = realPathOf('OMNIFLOW_WORKSPACE_STORAGE_DIR', workspacesRoot);
   const holds = (outer: string, inner: string) => inner === outer || inner.startsWith(join(outer, sep));
   if (holds(a, b) || holds(b, a))
     fail(

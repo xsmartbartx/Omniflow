@@ -108,9 +108,9 @@ export async function deleteWorkspace(ctx: CliContext, state: State, storage: St
     });
     state.identity.removeTenant(id);
     if (now.orgId) state.nexora.deleteCorePlan(now.orgId);
+    eraseFiles(state, storage, id);
     return now;
   });
-  eraseFiles(state, storage, id);
   await ctx.sleep(SETTLE_MS);
   sweep(state, storage, id);
 
@@ -125,20 +125,23 @@ export async function deleteWorkspace(ctx: CliContext, state: State, storage: St
   return 0;
 }
 
-/** Every byte on disk: the stored files of its runs, and those its `file-*` steps wrote. */
+/**
+ * Every byte on disk: the stored files of its runs, and those its `file-*` steps wrote. Called last under the write lock,
+ * so nobody can sign in to a new workspace with the same id before the files of the old one are gone.
+ */
 function eraseFiles(state: State, storage: Storage, id: string): void {
   state.artifacts.eraseTenantFiles(id);
   eraseWorkspaceFiles(storage, id);
 }
 
-/** Erase what is left of a workspace that no longer exists. Leaves it alone if the organisation signed in again. */
-function sweep(state: State, storage: Storage, id: string): void {
-  const swept = state.db.transaction(() => {
+/** Erase what is left of a workspace that no longer exists. False, and nothing erased, if it exists again. */
+function sweep(state: State, storage: Storage, id: string): boolean {
+  return state.db.transaction(() => {
     if (state.identity.getTenant(id)) return false;
     state.identity.removeTenant(id);
+    eraseFiles(state, storage, id);
     return true;
   });
-  if (swept) eraseFiles(state, storage, id);
 }
 
 /** The workspace is gone. Something may remain if an earlier deletion was interrupted. */
@@ -149,7 +152,8 @@ function leftovers(ctx: CliContext, state: State, storage: Storage, id: string, 
   // '_' holds platform-wide settings, so only ids of customers' workspaces count
   if (!/^(nx_|acct-)/.test(id) || (Object.keys(rows).length === 0 && !files))
     throw new UsageError(`No such workspace: ${id}`);
-  if (erase) sweep(state, storage, id);
+  if (erase && !sweep(state, storage, id))
+    throw new ConflictError(`Workspace ${id} exists again: someone signed in to it meanwhile. Nothing was erased`);
   emit(ctx, { deleted: erase, id, leftovers: { rows, files } }, () =>
     [
       `${erase ? s.green('✓') : s.yellow('!')} ${id} was deleted before; ${erase ? 'erased what was left' : 'this is left'}:`,
