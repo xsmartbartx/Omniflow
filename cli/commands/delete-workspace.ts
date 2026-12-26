@@ -1,5 +1,5 @@
 import { type AdapterConfig, eraseWorkspaceFiles, hasWorkspaceFiles } from '../../capabilities/index.ts';
-import { ConflictError } from '../../core/index.ts';
+import { ConflictError, OmniflowError } from '../../core/index.ts';
 import { ACTIVE_RUN_STATUSES, type State } from '../../state/index.ts';
 import { flag, has, UsageError } from '../args.ts';
 import { type CliContext, emit } from '../context.ts';
@@ -108,13 +108,15 @@ export async function deleteWorkspace(ctx: CliContext, state: State, storage: St
     });
     state.identity.removeTenant(id);
     if (now.orgId) state.nexora.deleteCorePlan(now.orgId);
-    eraseFiles(state, storage, id);
-    return now;
+    return { ...now, problem: eraseFiles(state, storage, id) };
   });
   await ctx.sleep(SETTLE_MS);
-  sweep(state, storage, id);
+  const swept = sweep(state, storage, id);
+  const problem = swept.erased ? swept.problem : gone.problem;
+  if (problem) throw notErased(id, problem, !swept.erased);
 
-  emit(ctx, { deleted: true, ...gone }, () =>
+  const { problem: _, ...shown } = gone;
+  emit(ctx, { deleted: true, ...shown }, () =>
     [
       `${s.green('✓')} deleted workspace ${id} (${gone.name})`,
       ...lines(gone.rows),
@@ -127,20 +129,39 @@ export async function deleteWorkspace(ctx: CliContext, state: State, storage: St
 
 /**
  * Every byte on disk: the stored files of its runs, and those its `file-*` steps wrote. Called last under the write lock,
- * so nobody can sign in to a new workspace with the same id before the files of the old one are gone.
+ * so nobody can sign in to a new workspace with the same id before the files of the old one are gone. Returns why some
+ * are left instead of throwing: that would bring the workspace back in the database without the files already erased.
  */
-function eraseFiles(state: State, storage: Storage, id: string): void {
-  state.artifacts.eraseTenantFiles(id);
-  eraseWorkspaceFiles(storage, id);
+function eraseFiles(state: State, storage: Storage, id: string): string | undefined {
+  let problem: string | undefined;
+  for (const erase of [() => state.artifacts.eraseTenantFiles(id), () => eraseWorkspaceFiles(storage, id)]) {
+    try {
+      erase();
+    } catch (e) {
+      problem ??= (e as Error).message;
+    }
+  }
+  return problem;
 }
 
-/** Erase what is left of a workspace that no longer exists. False, and nothing erased, if it exists again. */
-function sweep(state: State, storage: Storage, id: string): boolean {
+/** The workspace is deleted, but not all of its files. */
+function notErased(id: string, problem: string, existsAgain: boolean): OmniflowError {
+  const next = existsAgain
+    ? 'Someone has signed in to a new workspace with this id, so remove the old files by hand (see docs/operations.md, Files of each workspace)'
+    : 'Run the same command again to remove what is left';
+  return new OmniflowError(
+    'FILES_NOT_ERASED',
+    `Workspace ${id} was deleted, but some of its files could not be erased: ${problem}. ${next}`,
+    { errorClass: 'systemic' },
+  );
+}
+
+/** Erase what is left of a workspace that no longer exists. Nothing is erased if it exists again. */
+function sweep(state: State, storage: Storage, id: string): { erased: boolean; problem?: string | undefined } {
   return state.db.transaction(() => {
-    if (state.identity.getTenant(id)) return false;
+    if (state.identity.getTenant(id)) return { erased: false };
     state.identity.removeTenant(id);
-    eraseFiles(state, storage, id);
-    return true;
+    return { erased: true, problem: eraseFiles(state, storage, id) };
   });
 }
 
@@ -152,8 +173,12 @@ function leftovers(ctx: CliContext, state: State, storage: Storage, id: string, 
   // '_' holds platform-wide settings, so only ids of customers' workspaces count
   if (!/^(nx_|acct-)/.test(id) || (Object.keys(rows).length === 0 && !files))
     throw new UsageError(`No such workspace: ${id}`);
-  if (erase && !sweep(state, storage, id))
-    throw new ConflictError(`Workspace ${id} exists again: someone signed in to it meanwhile. Nothing was erased`);
+  if (erase) {
+    const swept = sweep(state, storage, id);
+    if (!swept.erased)
+      throw new ConflictError(`Workspace ${id} exists again: someone signed in to it meanwhile. Nothing was erased`);
+    if (swept.problem) throw notErased(id, swept.problem, false);
+  }
   emit(ctx, { deleted: erase, id, leftovers: { rows, files } }, () =>
     [
       `${erase ? s.green('✓') : s.yellow('!')} ${id} was deleted before; ${erase ? 'erased what was left' : 'this is left'}:`,
