@@ -18,7 +18,7 @@ import { describe, expect, it } from 'vitest';
 import { runCli } from '../../cli/main.ts';
 import { createLogger } from '../../core/index.ts';
 import { generateMasterKey } from '../../security/secret-broker/index.ts';
-import { loadConfig } from '../../server/config.ts';
+import { holds, loadConfig } from '../../server/config.ts';
 import { createOmniflow } from '../../server/platform.ts';
 import { openState, stateOptionsFor } from '../../state/index.ts';
 
@@ -283,6 +283,8 @@ describe('backup and restore', () => {
       expect(whole.code).toBe(2);
       expect(whole.err).toContain('is inside');
       expect(existsSync(backup)).toBe(false);
+      expect(holds('/Srv/Data', '/srv/data/omniflow')).toBe(true); // one directory on macOS and Windows
+      expect(holds('/srv/data', '/srv/data-2')).toBe(false);
     });
 
     it('leave nothing that looks like a backup when copying them fails', async () => {

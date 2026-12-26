@@ -9,8 +9,9 @@ import {
   renameSync,
   rmSync,
 } from 'node:fs';
-import { dirname, join, sep } from 'node:path';
+import { dirname, join } from 'node:path';
 import type { AdapterConfig } from '../../capabilities/index.ts';
+import { holds } from '../../server/config.ts';
 import { UsageError } from '../args.ts';
 
 /**
@@ -60,7 +61,7 @@ export function assertSeparateFrom(storage: Storage, dataDir: string, destinatio
     if (!existsSync(dir)) continue;
     const real = realpathSync(dir);
     for (const inner of [realpathSync(dataDir), realpathSync(dirname(destination))])
-      if (inner === real || inner.startsWith(join(real, sep)))
+      if (holds(real, inner))
         throw new UsageError(
           `${inner} is inside ${dir}, where file-* steps keep their files. Backups need the data directory and the backup outside it`,
         );

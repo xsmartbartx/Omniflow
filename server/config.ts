@@ -99,6 +99,12 @@ function realPathOf(name: string, path: string): string {
   return parent === path ? path : join(realPathOf(name, parent), basename(path));
 }
 
+/** Whether `inner` is `outer` or lies in it. macOS and Windows take spellings that differ in case for one directory. */
+export function holds(outer: string, inner: string): boolean {
+  const [o, i] = [outer.toLowerCase(), inner.toLowerCase()];
+  return i === o || i.startsWith(join(o, sep));
+}
+
 /** Where `file-*` steps keep their files: the operator's workspace in one directory, every other one beside it. */
 export function storageRoots(env: Env, cwd: string, dataDir: string): { root: string; workspacesRoot: string } {
   const dir = (name: string, dflt: string) => resolve(cwd, env[name]?.trim() ? env[name] : join(dataDir, dflt));
@@ -106,10 +112,7 @@ export function storageRoots(env: Env, cwd: string, dataDir: string): { root: st
   const workspacesRoot = dir('OMNIFLOW_WORKSPACE_STORAGE_DIR', 'workspace-files');
   const a = realPathOf('OMNIFLOW_STORAGE_DIR', root);
   const b = realPathOf('OMNIFLOW_WORKSPACE_STORAGE_DIR', workspacesRoot);
-  // macOS and Windows take two spellings that differ in case for one directory
-  const [own, others] = [a.toLowerCase(), b.toLowerCase()];
-  const holds = (outer: string, inner: string) => inner === outer || inner.startsWith(join(outer, sep));
-  if (holds(own, others) || holds(others, own))
+  if (holds(a, b) || holds(b, a))
     fail(
       'OMNIFLOW_WORKSPACE_STORAGE_DIR',
       `and OMNIFLOW_STORAGE_DIR must be separate directories, neither inside the other, also when upper and lower case are ignored (got '${workspacesRoot}' and '${root}')`,
