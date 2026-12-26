@@ -260,6 +260,58 @@ describe('admin delete-workspace', () => {
     expect(locked).toEqual([true, true]); // the deletion itself, and the pass after it
   });
 
+  it('keeps the deletion when files cannot be erased, says so, and finishes when run again', async () => {
+    await serve();
+    const { state } = api.app;
+    await work(await nexoraUser(api), TENANT);
+    await writeFileStep(api, TENANT, 'report.txt', 'x');
+    const fail = vi.spyOn(ArtifactStore.prototype, 'eraseTenantFiles').mockImplementation(() => {
+      throw new Error('EACCES: permission denied');
+    });
+    const first = await del(TENANT, '--confirm', TENANT);
+    expect(first.code).toBe(1);
+    expect(first.err).toMatch(
+      /was deleted, but some of its files could not be erased: EACCES.*Run the same command again/,
+    );
+    expect(first.out).toBe('');
+    // the deletion and its record stand, and the other files went
+    expect(state.identity.ownedRows(TENANT)).toEqual({});
+    expect(deletions()).toHaveLength(1);
+    expect(hasFiles(TENANT)).toBe(false);
+    expect(existsSync(stored(TENANT))).toBe(true);
+    expect((await del(TENANT, '--confirm', TENANT)).code).toBe(1); // still failing: still said
+
+    fail.mockRestore();
+    expect((await del(TENANT, '--confirm', TENANT)).code).toBe(0);
+    expect(existsSync(stored(TENANT))).toBe(false);
+    expect(deletions()).toHaveLength(1);
+  });
+
+  it('is content when the second pass erases what the first could not', async () => {
+    await serve();
+    await work(await nexoraUser(api), TENANT);
+    vi.spyOn(ArtifactStore.prototype, 'eraseTenantFiles').mockImplementationOnce(() => {
+      throw new Error('EBUSY');
+    });
+    expect((await del(TENANT, '--confirm', TENANT)).code).toBe(0);
+    expect(existsSync(stored(TENANT))).toBe(false);
+  });
+
+  it('warns about old files when they could not be erased and the workspace came back', async () => {
+    await serve();
+    await work(await nexoraUser(api), TENANT);
+    vi.spyOn(ArtifactStore.prototype, 'eraseTenantFiles').mockImplementationOnce(() => {
+      throw new Error('EBUSY');
+    });
+    const running = del(TENANT, '--confirm', TENANT);
+    await until(() => api.app.state.identity.getTenant(TENANT) === undefined);
+    await nexoraUser(api);
+    const res = await running;
+    expect(res.code).toBe(1);
+    expect(res.err).toContain('remove the old files by hand');
+    expect(api.app.state.identity.getTenant(TENANT)).toBeDefined();
+  });
+
   it('erases nothing, and says so, when the workspace came back before the second attempt', async () => {
     await serve();
     await nexoraUser(api);

@@ -128,9 +128,14 @@ id=nx_org_123
 echo "$(printf %s "$id" | tr -c 'A-Za-z0-9_-' _ | cut -c1-64)-$(printf %s "$id" | sha256sum | cut -c1-16)"
 ```
 
-Before workspaces had their own directories, all of them wrote to `OMNIFLOW_STORAGE_DIR`. To hand such files to their workspace, stop
-the server, create that directory and move them into it with the same path below it (`files/reports/q1.txt` becomes
-`workspace-files/nx_org_123-ce415c08956312a0/reports/q1.txt`). They must belong to the user that the server runs as.
+Before workspaces had their own directories, all of them wrote to `OMNIFLOW_STORAGE_DIR`, and several could use the same file. To
+hand such files to their workspaces:
+
+1. Stop the server and back up both the database and `OMNIFLOW_STORAGE_DIR`.
+2. Create each workspace's directory and copy its files into it with the same path below it (`files/reports/q1.txt` becomes
+   `workspace-files/nx_org_123-ce415c08956312a0/reports/q1.txt`). Copy, do not move: another workspace may need the same file.
+3. Delete an original only when every workspace that needs it has its copy and the `default` workspace does not use it.
+4. Make sure the copies belong to the user that the server runs as, then start the server.
 
 ## Deleting a workspace
 
@@ -147,7 +152,12 @@ Run it with the server's own settings: `OMNIFLOW_WORKSPACE_STORAGE_DIR` tells it
 
 First make sure that the request comes from an administrator of that workspace, and offer them their data export (the Account
 page). The server can keep running. The command erases people, sessions, API keys, secrets, workflows, runs, approvals, stored
-artifacts, files written by `file-*` steps, and the link to the NEXORA organisation. If it is interrupted, run it again: it finishes the job.
+artifacts, files written by `file-*` steps, and the link to the NEXORA organisation. If it is interrupted, or reports that some
+files could not be erased, run it again: it finishes the job.
+
+Run it without `--confirm` first, also the second time. If someone from the organisation has signed in again meanwhile, the id
+belongs to a new workspace, and confirming would erase that one. A file step can still finish writing after its run was
+cancelled; if that leaves a file behind, running the command again removes it.
 
 It refuses:
 

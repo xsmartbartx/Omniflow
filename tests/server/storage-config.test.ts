@@ -30,6 +30,8 @@ describe('where file steps keep their files', () => {
       ['a/b', 'a'],
       ['link', 'real/customers'],
       ['/', 'a'],
+      ['Same', 'same'],
+      ['Outer', 'outer/inner'],
     ] as const)
       expect(
         () => storage({ OMNIFLOW_STORAGE_DIR: own, OMNIFLOW_WORKSPACE_STORAGE_DIR: others }),

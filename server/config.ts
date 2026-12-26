@@ -105,11 +105,13 @@ function storageRoots(env: Env, cwd: string, dataDir: string): { root: string; w
   const workspacesRoot = resolve(cwd, env.OMNIFLOW_WORKSPACE_STORAGE_DIR ?? join(dataDir, 'workspace-files'));
   const a = realPathOf('OMNIFLOW_STORAGE_DIR', root);
   const b = realPathOf('OMNIFLOW_WORKSPACE_STORAGE_DIR', workspacesRoot);
+  // macOS and Windows take two spellings that differ in case for one directory
+  const [own, others] = [a.toLowerCase(), b.toLowerCase()];
   const holds = (outer: string, inner: string) => inner === outer || inner.startsWith(join(outer, sep));
-  if (holds(a, b) || holds(b, a))
+  if (holds(own, others) || holds(others, own))
     fail(
       'OMNIFLOW_WORKSPACE_STORAGE_DIR',
-      `and OMNIFLOW_STORAGE_DIR must be separate directories, neither inside the other (got '${workspacesRoot}' and '${root}')`,
+      `and OMNIFLOW_STORAGE_DIR must be separate directories, neither inside the other, also when upper and lower case are ignored (got '${workspacesRoot}' and '${root}')`,
     );
   return { root, workspacesRoot };
 }
