@@ -79,7 +79,10 @@ omniflow admin backup /data/backups/omniflow-$(date +%F).db
 ```
 
 This takes a **consistent snapshot while the server is running** (SQLite `VACUUM INTO`) and copies the
-artifacts directory beside it as `<file>.artifacts`. It does not include the master key — see below.
+artifacts directory beside it as `<file>.artifacts`. What `file-*` steps wrote goes to `<file>.files`: `default/` for that
+workspace and `workspaces/` for the others. Keep the three together. A backup does not include the master key — see below. It
+needs room for a full copy of the files, and refuses to run if the data directory or the backup itself is inside a directory
+where `file-*` steps keep their files.
 
 - **Docker Compose:** [`deploy/backup.sh`](../deploy/backup.sh) takes a snapshot, copies it out of the volume,
   verifies the audit chain, and prunes old ones. Cron it: `17 2 * * * cd /srv/omniflow && deploy/backup.sh /srv/backups`.
@@ -102,6 +105,11 @@ docker compose exec omniflow omniflow admin doctor
 workspace — and refuses a damaged or tampered backup. It keeps the database it replaces as
 `omniflow.db.pre-restore-<timestamp>`, and restores the artifacts if present. Restoring onto a fresh host
 into an empty data directory works the same way (drop `--yes`).
+
+The files of `file-*` steps go back to what they were at the backup. Those on disk now move to
+`omniflow.db.pre-restore-<timestamp>.files`, so you can undo a restore by restoring that `pre-restore` file. A backup from before
+OmniFlow included these files has no `<file>.files`: restoring it leaves the files on disk alone. Delete the `pre-restore` copies
+once you no longer need them; they hold customers' data.
 
 ## The master key
 
@@ -162,7 +170,7 @@ What stays:
 - **The workspace's audit log**, including email addresses: it is append-only, and its chain still verifies. `verify-audit`,
   `doctor` and `restore` check the chains of deleted workspaces too. The deletion itself is recorded in the `default` workspace's log
   as `auth.workspace-deleted`, with the workspace id, plan and counts.
-- **Backups made earlier.** They hold the workspace until you prune them. After restoring one, delete the workspace again.
+- **Backups made earlier, and `pre-restore` copies.** They hold the workspace and its files until you prune them. After restoring one, delete the workspace again.
 
 Someone from the same NEXORA organisation who signs in again gets a new, empty workspace with the same id.
 

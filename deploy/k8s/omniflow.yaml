@@ -185,7 +185,7 @@ spec:
                   f=/data/backups/omniflow-$(date -u +%Y%m%dT%H%M%SZ).db
                   omniflow admin backup "$f"
                   # keep the 14 newest snapshots
-                  ls -1dt /data/backups/omniflow-*.db | tail -n +15 | while read -r old; do rm -rf "$old" "$old.artifacts"; done
+                  ls -1dt /data/backups/omniflow-*.db | tail -n +15 | while read -r old; do rm -rf "$old" "$old.artifacts" "$old.files"; done
               envFrom:
                 - configMapRef: { name: omniflow-config }
                 - secretRef: { name: omniflow-secrets }

@@ -23,12 +23,13 @@ import { Authenticator } from '../../gateway/auth.ts';
 import type { Principal, Role } from '../../schemas/index.ts';
 import { ROLES } from '../../schemas/index.ts';
 import { createKeyring, decryptSecret, SecretBroker } from '../../security/secret-broker/index.ts';
-import { loadConfig } from '../../server/config.ts';
+import { loadConfig, storageRoots } from '../../server/config.ts';
 import { openState, type State, stateOptionsFor } from '../../state/index.ts';
 import { flag, flagAll, has, UsageError } from '../args.ts';
 import { type CliContext, emit } from '../context.ts';
 import { table } from '../format.ts';
 import { deleteWorkspace } from './delete-workspace.ts';
+import { assertSeparateFrom, backupFiles, restoreFiles } from './stored-files.ts';
 
 /**
  * Operator commands that act directly on a data directory (`OMNIFLOW_DATA_DIR`) — the break-glass
@@ -283,23 +284,37 @@ function verifyAudit(ctx: CliContext, env: AdminEnv): number {
 
 function backupDb(ctx: CliContext, env: AdminEnv): number {
   const { state, dataDir } = env;
+  const { storage } = env.config.adapters;
   const s = ctx.style;
   const dest = ctx.args.positionals[2];
   if (!dest) throw new UsageError('Usage: omniflow admin backup <destination-file>');
   const abs = resolve(ctx.cwd, dest);
   if (existsSync(abs)) throw new UsageError(`${dest} already exists; refusing to overwrite a backup`);
   mkdirSync(dirname(abs), { recursive: true });
-  state.db.backupTo(abs);
-  const bytes = statSync(abs).size;
-  // Large step outputs live in a content-addressed directory: copy it beside the database snapshot.
-  const artifacts = join(dataDir, 'artifacts');
+  assertSeparateFrom(storage, dataDir, abs);
   const artifactsCopy = `${abs}.artifacts`;
-  if (existsSync(artifacts) && readdirSync(artifacts).length > 0) cpSync(artifacts, artifactsCopy, { recursive: true });
+  const filesCopy = `${abs}.files`;
+  for (const copy of [artifactsCopy, filesCopy])
+    if (existsSync(copy)) throw new UsageError(`${copy} already exists; refusing to mix two backups`);
+  let files: number;
+  try {
+    state.db.backupTo(abs);
+    // Large step outputs live in a content-addressed directory: copy it beside the database snapshot.
+    const artifacts = join(dataDir, 'artifacts');
+    if (existsSync(artifacts) && readdirSync(artifacts).length > 0)
+      cpSync(artifacts, artifactsCopy, { recursive: true });
+    files = backupFiles(storage, filesCopy);
+  } catch (e) {
+    // half a backup must not pass for a whole one
+    for (const made of [abs, artifactsCopy, filesCopy]) rmSync(made, { recursive: true, force: true });
+    throw e;
+  }
+  const bytes = statSync(abs).size;
   emit(
     ctx,
-    { ok: true, file: abs, bytes },
+    { ok: true, file: abs, bytes, files },
     () =>
-      `${s.green('✓')} backed up ${dataDir} to ${abs} (${(bytes / 1024).toFixed(0)} KiB)\n  ${s.dim('The master key is NOT in the backup. Keep OMNIFLOW_MASTER_KEY (or data/master.key) safely elsewhere — without it stored secrets cannot be decrypted.')}`,
+      `${s.green('✓')} backed up ${dataDir} to ${abs} (${(bytes / 1024).toFixed(0)} KiB, and ${files} file${plural(files)} that file-* steps wrote)\n  ${s.dim('The master key is NOT in the backup. Keep OMNIFLOW_MASTER_KEY (or data/master.key) safely elsewhere — without it stored secrets cannot be decrypted.')}`,
   );
   return 0;
 }
@@ -528,7 +543,7 @@ function reportDoctor(ctx: CliContext, checks: Check[]): number {
 // ----------------------------------------------------------------- restore
 /**
  * Restore a snapshot made by `admin backup`. Refuses to touch a database that a running server holds,
- * verifies the snapshot first (integrity and audit chain), and keeps the previous database beside it.
+ * verifies the snapshot first (integrity and audit chain), and keeps the previous database and files beside it.
  */
 function restore(ctx: CliContext): number {
   const s = ctx.style;
@@ -538,6 +553,7 @@ function restore(ctx: CliContext): number {
   if (!existsSync(from)) throw new UsageError(`No such backup: ${src}`);
   const dataDir = resolve(ctx.cwd, flag(ctx.args, 'data-dir') ?? ctx.env.OMNIFLOW_DATA_DIR ?? './data');
   const target = join(dataDir, 'omniflow.db');
+  const storage = storageRoots(ctx.env, ctx.cwd, dataDir);
 
   // 1. verify the snapshot on a scratch copy, so the original is never modified (opening migrates)
   const scratch = mkdtempSync(join(tmpdir(), 'omniflow-restore-'));
@@ -564,6 +580,7 @@ function restore(ctx: CliContext): number {
 
   // 2. make sure nothing is using the live database
   mkdirSync(dataDir, { recursive: true, mode: 0o700 });
+  const aside = `${target}.pre-restore-${new Date().toISOString().replace(/[:.]/g, '-')}`;
   let previous: string | undefined;
   if (existsSync(target)) {
     if (!has(ctx.args, 'yes'))
@@ -580,21 +597,26 @@ function restore(ctx: CliContext): number {
       throw new UsageError('The database is in use. Stop the OmniFlow server before restoring.');
     }
     live.close();
-    previous = `${target}.pre-restore-${new Date().toISOString().replace(/[:.]/g, '-')}`;
+    previous = aside;
     renameSync(target, previous);
   }
   for (const ext of ['-wal', '-shm']) rmSync(`${target}${ext}`, { force: true });
 
-  // 3. put the snapshot (and its artifacts) in place
+  // 3. put the snapshot (with its artifacts and files) in place
   copyFileSync(from, target);
   chmodSync(target, 0o600);
   const artifacts = `${from}.artifacts`;
   if (existsSync(artifacts)) cpSync(artifacts, join(dataDir, 'artifacts'), { recursive: true });
+  const files = restoreFiles(storage, `${from}.files`, `${aside}.files`, previous !== undefined);
 
-  emit(ctx, { ok: true, restored: target, previous: previous ?? null }, () =>
+  emit(ctx, { ok: true, restored: target, previous: previous ?? null, files: files?.files ?? null }, () =>
     [
       `${s.green('✓')} restored ${from} → ${target}`,
       previous ? `  previous database kept at ${previous}` : '',
+      files
+        ? `  ${files.files} file${plural(files.files)} of file-* steps restored`
+        : '  this backup holds no files of file-* steps; those on disk were left as they are',
+      files?.keptAside ? `  previous files kept in ${aside}.files` : '',
       '  Start the server, then run: omniflow admin doctor',
       s.dim('  Secrets in the snapshot can only be read with the master key they were written with.'),
     ]

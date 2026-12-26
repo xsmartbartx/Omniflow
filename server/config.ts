@@ -100,9 +100,10 @@ function realPathOf(name: string, path: string): string {
 }
 
 /** Where `file-*` steps keep their files: the operator's workspace in one directory, every other one beside it. */
-function storageRoots(env: Env, cwd: string, dataDir: string): { root: string; workspacesRoot: string } {
-  const root = resolve(cwd, env.OMNIFLOW_STORAGE_DIR ?? join(dataDir, 'files'));
-  const workspacesRoot = resolve(cwd, env.OMNIFLOW_WORKSPACE_STORAGE_DIR ?? join(dataDir, 'workspace-files'));
+export function storageRoots(env: Env, cwd: string, dataDir: string): { root: string; workspacesRoot: string } {
+  const dir = (name: string, dflt: string) => resolve(cwd, env[name]?.trim() ? env[name] : join(dataDir, dflt));
+  const root = dir('OMNIFLOW_STORAGE_DIR', 'files');
+  const workspacesRoot = dir('OMNIFLOW_WORKSPACE_STORAGE_DIR', 'workspace-files');
   const a = realPathOf('OMNIFLOW_STORAGE_DIR', root);
   const b = realPathOf('OMNIFLOW_WORKSPACE_STORAGE_DIR', workspacesRoot);
   const holds = (outer: string, inner: string) => inner === outer || inner.startsWith(join(outer, sep));
