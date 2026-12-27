@@ -1,5 +1,6 @@
 import { createHash, randomBytes, scrypt as scryptCb, timingSafeEqual } from 'node:crypto';
 import { promisify } from 'node:util';
+import { type AdapterConfig, eraseWorkspaceFiles } from '../capabilities/index.ts';
 import {
   AuthenticationError,
   ConflictError,
@@ -112,13 +113,15 @@ export interface MailedToken {
 export class Authenticator {
   private readonly st: State;
   private readonly sessionTtlMs: number;
+  private readonly storage: AdapterConfig['storage'];
   private readonly log: Logger;
   private dummyHash: Promise<string> | undefined;
   /** Extra per-request check on a session's tenant (NEXORA: is the org still active). */
   tenantGuard: ((tenant: string) => boolean) | undefined;
 
-  constructor(state: State, opts: { sessionTtlHours: number; log?: Logger }) {
+  constructor(state: State, opts: { sessionTtlHours: number; storage: AdapterConfig['storage']; log?: Logger }) {
     this.st = state;
+    this.storage = opts.storage;
     this.sessionTtlMs = opts.sessionTtlHours * 3_600_000;
     this.log = opts.log ?? nullLogger;
   }
@@ -301,6 +304,7 @@ export class Authenticator {
       this.st.identity.removeTenant(principal.tenant);
     });
     this.st.artifacts.eraseTenantFiles(principal.tenant);
+    eraseWorkspaceFiles(this.storage, principal.tenant);
   }
 
   /**

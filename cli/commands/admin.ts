@@ -59,6 +59,7 @@ function open(ctx: CliContext) {
   const state = openState(stateOptionsFor(dataDir));
   const auth = new Authenticator(state, {
     sessionTtlHours: config.sessionTtlHours,
+    storage: config.adapters.storage,
     log: createLogger({ level: 'silent' }),
   });
   return { config, state, auth, dataDir };
@@ -101,7 +102,7 @@ export async function adminCommand(ctx: CliContext): Promise<number> {
       case 'prune':
         return prune(ctx, env);
       case 'delete-workspace':
-        return await deleteWorkspace(ctx, env.state);
+        return await deleteWorkspace(ctx, env.state, env.config.adapters.storage);
       case 'doctor':
         return doctor(ctx, env);
       case 'rotate-master-key':

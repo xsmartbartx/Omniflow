@@ -24,7 +24,8 @@ no queue, no cache, no separate database server.
   repeated. Stop with `SIGTERM` (Docker/systemd/Kubernetes do): it stops taking work, lets in-flight steps
   finish (up to 15 s), checkpoints the database and exits.
 - **State** lives in the data directory: `omniflow.db` (+ `-wal`/`-shm` while running), `artifacts/` (large
-  step outputs, content-addressed), `master.key` if you did not supply one.
+  step outputs, content-addressed), `files/` and `workspace-files/` (what `file-*` steps wrote, in the `default` workspace and in
+  the others), `master.key` if you did not supply one.
 
 ## Deploy
 
@@ -116,6 +117,26 @@ Stored secrets are encrypted with `OMNIFLOW_MASTER_KEY`. A backup contains the c
 re-encrypted under the new key; when `doctor` reports none are left on an older key, remove
 `OMNIFLOW_PREVIOUS_MASTER_KEYS`.
 
+## Files of each workspace
+
+`file-*` steps in the `default` workspace use `OMNIFLOW_STORAGE_DIR`. Every other workspace has a directory of its own under
+`OMNIFLOW_WORKSPACE_STORAGE_DIR`, named after its id: at most 64 characters, anything but letters, digits, `_` and `-` replaced by
+`_`, then `-` and the first 16 characters of the id's SHA-256. For `nx_org_123` that is `nx_org_123-ce415c08956312a0`:
+
+```bash
+id=nx_org_123
+echo "$(printf %s "$id" | tr -c 'A-Za-z0-9_-' _ | cut -c1-64)-$(printf %s "$id" | sha256sum | cut -c1-16)"
+```
+
+Before workspaces had their own directories, all of them wrote to `OMNIFLOW_STORAGE_DIR`, and several could use the same file. To
+hand such files to their workspaces:
+
+1. Stop the server and back up both the database and `OMNIFLOW_STORAGE_DIR`.
+2. Create each workspace's directory and copy its files into it with the same path below it (`files/reports/q1.txt` becomes
+   `workspace-files/nx_org_123-ce415c08956312a0/reports/q1.txt`). Copy, do not move: another workspace may need the same file.
+3. Delete an original only when every workspace that needs it has its copy and the `default` workspace does not use it.
+4. Make sure the copies belong to the user that the server runs as, then start the server.
+
 ## Deleting a workspace
 
 When a customer asks for their workspace to be deleted, erase it on the server host. The command works for workspaces made by
@@ -127,9 +148,16 @@ omniflow admin delete-workspace nx_org_123                        # shows what w
 omniflow admin delete-workspace nx_org_123 --confirm nx_org_123   # erases it for good
 ```
 
+Run it with the server's own settings: `OMNIFLOW_WORKSPACE_STORAGE_DIR` tells it where the workspace's files are.
+
 First make sure that the request comes from an administrator of that workspace, and offer them their data export (the Account
 page). The server can keep running. The command erases people, sessions, API keys, secrets, workflows, runs, approvals, stored
-artifacts, and the link to the NEXORA organisation. If it is interrupted, run it again: it finishes the job.
+artifacts, files written by `file-*` steps, and the link to the NEXORA organisation. If it is interrupted, or reports that some
+files could not be erased, run it again: it finishes the job.
+
+Run it without `--confirm` first, also the second time. If someone from the organisation has signed in again meanwhile, the id
+belongs to a new workspace, and confirming would erase that one. A file step can still finish writing after its run was
+cancelled; if that leaves a file behind, running the command again removes it.
 
 It refuses:
 
@@ -145,7 +173,6 @@ What stays:
   `doctor` and `restore` check the chains of deleted workspaces too. The deletion itself is recorded in the `default` workspace's log
   as `auth.workspace-deleted`, with the workspace id, plan and counts.
 - **Backups made earlier.** They hold the workspace until you prune them. After restoring one, delete the workspace again.
-- **Files written by `file-*` steps** under `OMNIFLOW_STORAGE_DIR`. They are not recorded per workspace.
 
 Someone from the same NEXORA organisation who signs in again gets a new, empty workspace with the same id.
 

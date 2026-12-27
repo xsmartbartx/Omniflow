@@ -1,7 +1,9 @@
 import { existsSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
+import { hasWorkspaceFiles } from '../../capabilities/index.ts';
 import { type Api, makeApi, until, yamlWf } from '../helpers/api.ts';
+import { writeFileStep } from '../helpers/files.ts';
 
 const PASSWORD = 'a-long-enough-passphrase';
 const hello = yamlWf('doomed-flow', [{ id: 'a', type: 'capability', uses: 'util-echo@^1', with: { value: 'x' } }]);
@@ -75,6 +77,18 @@ describe('deleting a self-serve account', () => {
         200,
       );
       expect((await other.client.get('/v1/auth/me')).status).toBe(200);
+    }));
+
+  it('erases the files its workflows wrote, and leaves those of others', () =>
+    withApi(async (api) => {
+      const { storage } = api.app.config.adapters;
+      const [one, two] = [await signUp(api, 'one@example.com'), await signUp(api, 'two@example.com')];
+      await writeFileStep(api, one.tenant, 'report.txt', 'one');
+      await writeFileStep(api, two.tenant, 'report.txt', 'two');
+      expect(existsSync(join(storage.root, 'report.txt'))).toBe(false);
+      expect((await one.client.post('/v1/auth/delete-account', { password: PASSWORD })).status).toBe(200);
+      expect(hasWorkspaceFiles(storage, one.tenant)).toBe(false);
+      expect(hasWorkspaceFiles(storage, two.tenant)).toBe(true);
     }));
 
   it('is only for the administrator of a self-serve account', () =>

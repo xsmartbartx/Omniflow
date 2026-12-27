@@ -24,8 +24,10 @@ export interface AdapterConfig {
     passEnv: string[];
   };
   storage: {
-    /** Directory `file-*` capabilities are confined to. */
+    /** Directory `file-*` capabilities are confined to in the operator's `default` workspace. */
     root: string;
+    /** Holds one directory per other workspace. Never inside `root`, or the `default` workspace could list it. */
+    workspacesRoot: string;
     maxFileBytes: number;
   };
   /** Named database connections: name → connection URL (`postgres://…` or `sqlite:///path`). */
@@ -51,7 +53,11 @@ export function defaultAdapterConfig(overrides: Partial<AdapterConfig> = {}): Ad
       maxOutputBytes: 1024 * 1024,
       passEnv: [],
     },
-    storage: { root: join(tmpdir(), 'omniflow-files'), maxFileBytes: 50 * 1024 * 1024 },
+    storage: {
+      root: join(tmpdir(), 'omniflow-files'),
+      workspacesRoot: join(tmpdir(), 'omniflow-workspace-files'),
+      maxFileBytes: 50 * 1024 * 1024,
+    },
     datasources: {},
     email: {},
     channels: {},

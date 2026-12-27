@@ -25,7 +25,7 @@ flip a per-capability **kill switch**.
 |---|---|---|
 | Helpers | `util-echo`, `util-noop`, `util-assert`, `util-fail` | always |
 | HTTP | `http-get`, `http-request` | always (SSRF-safe; hosts must be named per step) |
-| Files | `file-read`, `file-list`, `file-write`, `file-delete` | always (confined to `OMNIFLOW_STORAGE_DIR`) |
+| Files | `file-read`, `file-list`, `file-write`, `file-delete` | always (confined to the workspace's own directory) |
 | Notifications | `notify-webhook` | always |
 | | `notify-channel` | `OMNIFLOW_CHANNELS` is set |
 | | `notify-email` | `OMNIFLOW_SMTP_URL` is set |
