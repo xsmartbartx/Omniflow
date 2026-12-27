@@ -71,13 +71,20 @@ omni admin doctor >"$tmp/doctor.txt" || { cat "$tmp/doctor.txt"; die "doctor fou
 ok "doctor: healthy"
 
 step "backup → stop → restore → start"
+docker compose exec -T omniflow sh -c 'mkdir -p /data/files /data/workspace-files/smoke && echo own >/data/files/a.txt && echo other >/data/workspace-files/smoke/b.txt'
 omni admin backup /data/backups/smoke.db >/dev/null && ok "took a consistent online backup"
+deploy/backup.sh "$tmp/backups" >/dev/null
+[[ "$(cat "$tmp"/backups/omniflow-*.db.files/default/a.txt)" == own ]] || die "deploy/backup.sh left the files out"
+ok "deploy/backup.sh copied it out, files included"
+docker compose exec -T omniflow rm -r /data/files/a.txt /data/workspace-files/smoke
 docker compose stop omniflow >/dev/null
 docker compose run --rm --no-deps -T omniflow omniflow admin restore /data/backups/smoke.db --yes >/dev/null && ok "restored it over the stopped instance"
 docker compose start omniflow >/dev/null
 wait_healthy
 ok "came back healthy"
 omni workflows | grep -q hello-world && omni runs | grep -q hello-world && ok "workflows and run history survived"
+[[ "$(docker compose exec -T omniflow cat /data/files/a.txt /data/workspace-files/smoke/b.txt)" == $'own\nother' ]] || die "files of file-* steps are gone"
+ok "files of file-* steps came back"
 
 step "restart (data lives on the volume)"
 docker compose restart omniflow >/dev/null

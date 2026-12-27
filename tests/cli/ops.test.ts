@@ -1,21 +1,24 @@
 import {
+  chmodSync,
   existsSync,
   mkdirSync,
   mkdtempSync,
   readdirSync,
   readFileSync,
+  rmSync,
   statSync,
+  symlinkSync,
   truncateSync,
   writeFileSync,
 } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { dirname, join, relative } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { describe, expect, it } from 'vitest';
 import { runCli } from '../../cli/main.ts';
 import { createLogger } from '../../core/index.ts';
 import { generateMasterKey } from '../../security/secret-broker/index.ts';
-import { loadConfig } from '../../server/config.ts';
+import { holds, loadConfig } from '../../server/config.ts';
 import { createOmniflow } from '../../server/platform.ts';
 import { openState, stateOptionsFor } from '../../state/index.ts';
 
@@ -178,6 +181,121 @@ describe('backup and restore', () => {
     const doc = await cli(['admin', 'doctor'], { OMNIFLOW_DATA_DIR: fresh, OMNIFLOW_MASTER_KEY: keyText });
     expect(doc.code).toBe(0);
     expect(doc.out).toContain('1 stored, all readable');
+  });
+
+  describe('the files of file-* steps', () => {
+    const put = (path: string, content: string) => {
+      mkdirSync(dirname(path), { recursive: true });
+      writeFileSync(path, content);
+    };
+    /** Every file below a directory, with its content. */
+    const tree = (dir: string): Record<string, string> =>
+      existsSync(dir)
+        ? Object.fromEntries(
+            readdirSync(dir, { recursive: true, withFileTypes: true })
+              .filter((e) => e.isFile())
+              .map((e) => join(e.parentPath, e.name))
+              .map((f) => [relative(dir, f), readFileSync(f, 'utf8')]),
+          )
+        : {};
+    const live = (dir: string) => [tree(join(dir, 'files')), tree(join(dir, 'workspace-files'))];
+
+    it('come back as they were for every workspace, and the restore can be undone', async () => {
+      const dir = await provision();
+      put(join(dir, 'files', 'own', 'a.txt'), 'own');
+      put(join(dir, 'workspace-files', 'nx_a-1', 'b.txt'), 'customer');
+      const then = live(dir);
+      const backup = join(tmp(), 'snap.db');
+      const b = await cli(['admin', 'backup', backup, '--json'], { OMNIFLOW_DATA_DIR: dir });
+      expect(JSON.parse(b.out)).toMatchObject({ ok: true, files: 2 });
+
+      const fresh = tmp();
+      expect((await cli(['admin', 'restore', backup], { OMNIFLOW_DATA_DIR: fresh })).out).toContain(
+        '2 files of file-*',
+      );
+      expect(live(fresh)).toEqual(then);
+      expect(readdirSync(fresh).some((f) => f.includes('pre-restore'))).toBe(false);
+
+      put(join(dir, 'files', 'own', 'a.txt'), 'changed');
+      put(join(dir, 'workspace-files', 'nx_b-2', 'later.txt'), 'later');
+      const now = live(dir);
+      const r = await cli(['admin', 'restore', backup, '--yes', '--json'], { OMNIFLOW_DATA_DIR: dir });
+      expect(r.code, r.err).toBe(0);
+      expect(live(dir)).toEqual(then);
+      const undo = await cli(['admin', 'restore', JSON.parse(r.out).previous, '--yes'], { OMNIFLOW_DATA_DIR: dir });
+      expect(undo.code, undo.err).toBe(0);
+      expect(live(dir)).toEqual(now);
+    });
+
+    it('are removed again by undoing a restore that brought the first ones', async () => {
+      const [from, to] = [await provision(), await provision()];
+      put(join(from, 'files', 'a.txt'), 'a');
+      const backup = join(tmp(), 'snap.db');
+      await cli(['admin', 'backup', backup], { OMNIFLOW_DATA_DIR: from });
+      const r = await cli(['admin', 'restore', backup, '--yes', '--json'], { OMNIFLOW_DATA_DIR: to });
+      expect(live(to)).toEqual([{ 'a.txt': 'a' }, {}]);
+      await cli(['admin', 'restore', JSON.parse(r.out).previous, '--yes'], { OMNIFLOW_DATA_DIR: to });
+      expect(live(to)).toEqual([{}, {}]);
+    });
+
+    it('stay as they are when the backup is from before they were included', async () => {
+      const dir = await provision();
+      const backup = join(tmp(), 'snap.db');
+      await cli(['admin', 'backup', backup], { OMNIFLOW_DATA_DIR: dir });
+      rmSync(`${backup}.files`, { recursive: true });
+      put(join(dir, 'files', 'a.txt'), 'kept');
+      const r = await cli(['admin', 'restore', backup, '--yes'], { OMNIFLOW_DATA_DIR: dir });
+      expect(r.code, r.err).toBe(0);
+      expect(r.out).toContain('left as they are');
+      expect(live(dir)).toEqual([{ 'a.txt': 'kept' }, {}]);
+    });
+
+    it('are found where the settings say, and links are neither copied nor followed', async () => {
+      const [own, others, outside] = [tmp(), tmp(), tmp()];
+      const env = { OMNIFLOW_STORAGE_DIR: own, OMNIFLOW_WORKSPACE_STORAGE_DIR: others };
+      const dir = await provision(env);
+      put(join(own, 'a.txt'), 'a');
+      put(join(others, 'nx_a-1', 'b.txt'), 'b');
+      put(join(outside, 'host.txt'), 'not ours');
+      symlinkSync(outside, join(own, 'link'));
+      symlinkSync(join(outside, 'host.txt'), join(others, 'nx_a-1', 'link.txt'));
+      const backup = join(tmp(), 'snap.db');
+      expect((await cli(['admin', 'backup', backup], { OMNIFLOW_DATA_DIR: dir, ...env })).code).toBe(0);
+      expect(tree(`${backup}.files`)).toEqual({ 'default/a.txt': 'a', 'workspaces/nx_a-1/b.txt': 'b' });
+      expect(existsSync(join(`${backup}.files`, 'default', 'link'))).toBe(false);
+
+      rmSync(join(own, 'a.txt'));
+      expect((await cli(['admin', 'restore', backup, '--yes'], { OMNIFLOW_DATA_DIR: dir, ...env })).code).toBe(0);
+      expect([tree(own), tree(others)]).toEqual([{ 'a.txt': 'a' }, { 'nx_a-1/b.txt': 'b' }]);
+      expect(live(dir)).toEqual([{}, {}]);
+      expect(tree(outside)).toEqual({ 'host.txt': 'not ours' });
+    });
+
+    it('are not backed up into themselves, nor together with the live database', async () => {
+      const dir = await provision();
+      const inside = join(dir, 'files', 'backups', 'snap.db');
+      const r = await cli(['admin', 'backup', inside], { OMNIFLOW_DATA_DIR: dir });
+      expect(r.code).toBe(2);
+      expect(existsSync(inside)).toBe(false);
+      const env = { OMNIFLOW_STORAGE_DIR: dir, OMNIFLOW_WORKSPACE_STORAGE_DIR: tmp() };
+      const backup = join(tmp(), 'snap.db');
+      const whole = await cli(['admin', 'backup', backup], { OMNIFLOW_DATA_DIR: dir, ...env });
+      expect(whole.code).toBe(2);
+      expect(whole.err).toContain('is inside');
+      expect(existsSync(backup)).toBe(false);
+      expect(holds('/Srv/Data', '/srv/data/omniflow')).toBe(true); // one directory on macOS and Windows
+      expect(holds('/srv/data', '/srv/data-2')).toBe(false);
+    });
+
+    it('leave nothing that looks like a backup when copying them fails', async () => {
+      const dir = await provision();
+      put(join(dir, 'files', 'a.txt'), 'a');
+      chmodSync(join(dir, 'files', 'a.txt'), 0o000);
+      const to = tmp();
+      const r = await cli(['admin', 'backup', join(to, 'snap.db')], { OMNIFLOW_DATA_DIR: dir });
+      expect(r.code).toBe(1);
+      expect(readdirSync(to)).toEqual([]);
+    });
   });
 
   it('will not overwrite an existing database without --yes, and keeps the old one when it does', async () => {

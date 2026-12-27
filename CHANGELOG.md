@@ -33,6 +33,9 @@ All notable changes to OmniFlow are recorded here. The format follows
   inside the other, or if either path goes through a link to nothing. Deleting an account or a workspace also erases its files; a
   step still running when someone deletes their own account can write one just afterwards, which `omniflow admin delete-workspace`
   removes.
+- `omniflow admin backup`, `restore` and `deploy/backup.sh` include the files that `file-*` steps wrote, in `<file>.files`. If you copy
+  backups elsewhere with a script of your own, add that directory. Older backups still restore. A backup is refused if the data
+  directory is inside a directory of `file-*` files. See [Operations](docs/operations.md#backups).
 
 ### Removed (breaking)
 
