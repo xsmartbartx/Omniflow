@@ -30,10 +30,10 @@ never reopen:
 
 ## Product site
 
-`site/` holds a standalone, build-less product site for OmniFlow (home, platform, security, pricing, and draft privacy
-and terms pages), with a NEXORA family strip. It has a strict CSP, a preview server (`npm run site`), an e2e spec and
+`site/` holds a standalone, build-less product site for OmniFlow (home, platform, security, pricing, privacy
+and terms), with a NEXORA family strip. It has a strict CSP, a preview server (`npm run site`), an e2e spec and
 hosting files. It shows the public beta: Free, Pro and Team with their prices, and "Start free",
-which opens `https://account.onenexora.com/sso/omniflow`. Publish it only when the name is cleared (see Name below). The privacy and terms pages are drafts that need a lawyer. See
+which opens `https://account.onenexora.com/sso/omniflow`. Publish it only when the name is cleared (see Name below). The owner approved the terms and the privacy policy on 2026-12-24. See
 [`site/README.md`](../site/README.md).
 
 ## Deployment
@@ -63,7 +63,7 @@ the npm name `omniflow` belongs to someone else. See `replica/brand.md`. This ne
 
 - When to open the public beta. The site and the NEXORA listing are prepared; both wait for the name and for the two shared
   secrets ([`launch-checklist.md`](launch-checklist.md), steps 2, 4 and 5).
-- The product-site domain and the legal pages.
+- The product-site domain.
 - **The name "Constans" has a screening conflict:** a UK registration (9 Oct 2026, classes 9 and 42, Constans Ltd). The
   fallback "Tenax" is crowded (651 WIPO records) and has a pending class 42 security-services application (TENAX SECUREOPS)
   next to NEXORA's security products. A third round (2026-10-17) found conflicts for Anchora and Firmo; **Perdura** is the
@@ -72,5 +72,5 @@ the npm name `omniflow` belongs to someone else. See `replica/brand.md`. This ne
   `perdura.cloud` and `perdura.net` (class 42), a chess product and a memorials service. See `replica/brand.md`. A trademark lawyer should decide.
 - The real NEXORA Core contracts for NEXORA mode. Plans and prices are settled: NEXORA Core sells them ([`billing.md`](billing.md)).
 - Audit-log and run-record retention (tiered retention is an open architecture question, Q6); only artifacts and delivery rows can be pruned today.
-- A lawyer's review of the privacy and terms drafts, and the operating entity's name.
+- A lawyer's review of the terms and the privacy policy.
 - Back up `OMNIFLOW_MASTER_KEY` from the host's `.env`.

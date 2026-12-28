@@ -7,10 +7,10 @@ screening below is legal clearance. Blanks in `[brackets]` are for the owner to 
 ## What the product is
 
 OmniFlow is software that runs business workflows durably, with approvals, an audit trail and exactly-once handling of side effects.
-It is offered as a hosted service under the NEXORA brand (onenexora.com) and as self-hosted software under a proprietary
-licence. It is in development; the website says so and shows no customers, testimonials or user counts.
+It is offered as a hosted service under the NEXORA brand (onenexora.com). The software is proprietary, and hosting it yourself
+needs written permission. It is a public beta; the website says so and shows no customers, testimonials or user counts.
 
-Seller: `[legal entity name, place of business, registration number]`. Intended customers: businesses in `[regions]`.
+The seller is named in section 1 of the [terms](../site/terms.html). Intended customers: businesses in `[regions]`.
 
 ## Part 1: the name (opinion requested)
 
@@ -39,7 +39,7 @@ or rename; (2) clearance of one replacement name if you advise renaming; (3) whe
 
 ## Part 2: the legal pages (review requested)
 
-Drafts: [`site/privacy.html`](../site/privacy.html) and [`site/terms.html`](../site/terms.html). Each is labelled as a draft. These facts
+Pages: [`site/privacy.html`](../site/privacy.html) and [`site/terms.html`](../site/terms.html). The owner approved both on 2026-12-24. These facts
 are what the code actually does, so the text can be checked against them.
 
 **Data the service handles**
@@ -69,11 +69,11 @@ configure (off by default; prompts are sent to that provider).
    VAT or sales tax (billing does not collect tax yet).
 4. Liability, warranty and acceptable use. The product can run shell and network steps, so misuse and security-testing rules matter.
 5. Governing law, the venue, and the terms for the free tier and early access.
-6. The sign-up consent box and its wording, and whether a cookie notice is needed given none are set.
+6. The sign-up consent box and its wording, and whether a cookie notice is needed. The website sets no cookies; the app sets only the ones sign-in needs.
 
-When the pages are final, point sign-up at them and it will require and record acceptance (see the launch checklist).
+If your review changes the terms, follow step 4 of the [launch checklist](launch-checklist.md), so that people are asked again.
 
 ## What to send counsel
 
-This file; `replica/brand.md` (name research); the two draft pages; [`docs/security.md`](security.md) (what the product does and does
+This file; `replica/brand.md` (name research); the two pages; [`docs/security.md`](security.md) (what the product does and does
 not guarantee); and the pricing page. Nothing else is needed, and no customer data exists yet.
