@@ -23,7 +23,7 @@ export {
   sendToChannel,
 } from './adapters/notify/index.ts';
 export { createShellCapabilities } from './adapters/shell/index.ts';
-export { createStorageCapabilities } from './adapters/storage/index.ts';
+export { createStorageCapabilities, eraseWorkspaceFiles, hasWorkspaceFiles } from './adapters/storage/index.ts';
 export { createUtilCapabilities } from './adapters/util/index.ts';
 export * from './contract/index.ts';
 

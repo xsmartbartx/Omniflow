@@ -1,5 +1,5 @@
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
-import { join, resolve } from 'node:path';
+import { existsSync, lstatSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from 'node:fs';
+import { basename, dirname, join, resolve, sep } from 'node:path';
 import type { AdapterConfig } from '../capabilities/index.ts';
 import { defaultAdapterConfig } from '../capabilities/index.ts';
 import { type LogLevel, OmniflowError } from '../core/index.ts';
@@ -87,6 +87,39 @@ function resolveMasterKey(
   return { masterKey, masterKeySource: 'generated' };
 }
 
+/**
+ * A path as the file system knows it: symlinks resolved as far as it exists. A link to nothing is refused, because
+ * nobody can tell where it will lead once its target is created.
+ */
+function realPathOf(name: string, path: string): string {
+  if (existsSync(path)) return realpathSync(path);
+  if (lstatSync(path, { throwIfNoEntry: false }))
+    fail(name, `goes through '${path}', a link whose target does not exist`);
+  const parent = dirname(path);
+  return parent === path ? path : join(realPathOf(name, parent), basename(path));
+}
+
+/** Whether `inner` is `outer` or lies in it. macOS and Windows take spellings that differ in case for one directory. */
+export function holds(outer: string, inner: string): boolean {
+  const [o, i] = [outer.toLowerCase(), inner.toLowerCase()];
+  return i === o || i.startsWith(join(o, sep));
+}
+
+/** Where `file-*` steps keep their files: the operator's workspace in one directory, every other one beside it. */
+export function storageRoots(env: Env, cwd: string, dataDir: string): { root: string; workspacesRoot: string } {
+  const dir = (name: string, dflt: string) => resolve(cwd, env[name]?.trim() ? env[name] : join(dataDir, dflt));
+  const root = dir('OMNIFLOW_STORAGE_DIR', 'files');
+  const workspacesRoot = dir('OMNIFLOW_WORKSPACE_STORAGE_DIR', 'workspace-files');
+  const a = realPathOf('OMNIFLOW_STORAGE_DIR', root);
+  const b = realPathOf('OMNIFLOW_WORKSPACE_STORAGE_DIR', workspacesRoot);
+  if (holds(a, b) || holds(b, a))
+    fail(
+      'OMNIFLOW_WORKSPACE_STORAGE_DIR',
+      `and OMNIFLOW_STORAGE_DIR must be separate directories, neither inside the other, also when upper and lower case are ignored (got '${workspacesRoot}' and '${root}')`,
+    );
+  return { root, workspacesRoot };
+}
+
 function buildAdapters(env: Env, cwd: string, dataDir: string): AdapterConfig {
   const defaults = defaultAdapterConfig();
   const allowedCommands = (env.OMNIFLOW_SHELL_ALLOWED_COMMANDS ?? '')
@@ -99,7 +132,7 @@ function buildAdapters(env: Env, cwd: string, dataDir: string): AdapterConfig {
     ...defaults,
     allowPrivateNetworks: bool(env, 'OMNIFLOW_ALLOW_PRIVATE_EGRESS', false),
     shell: { ...defaults.shell, allowedCommands, scratchRoot: join(dataDir, 'scratch') },
-    storage: { ...defaults.storage, root: resolve(cwd, env.OMNIFLOW_STORAGE_DIR ?? join(dataDir, 'files')) },
+    storage: { ...defaults.storage, ...storageRoots(env, cwd, dataDir) },
     datasources: json<Record<string, string>>(env, 'OMNIFLOW_DATASOURCES', {}),
     channels: json<Record<string, string>>(env, 'OMNIFLOW_CHANNELS', {}),
     email: {

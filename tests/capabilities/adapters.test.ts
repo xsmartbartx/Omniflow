@@ -1,4 +1,13 @@
-import { mkdirSync, mkdtempSync, readdirSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from 'node:fs';
 import { createServer, type IncomingMessage, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
@@ -16,6 +25,8 @@ import {
   createStorageCapabilities,
   createWebhookNotifier,
   defaultAdapterConfig,
+  eraseWorkspaceFiles,
+  hasWorkspaceFiles,
   type PgFactory,
 } from '../../capabilities/index.ts';
 import { makeCtx } from '../helpers/ctx.ts';
@@ -179,7 +190,9 @@ describe('file capabilities (confined to the storage root)', () => {
   const root = join(tmp, 'files');
   const caps = () =>
     Object.fromEntries(
-      createStorageCapabilities(cfg({ storage: { root, maxFileBytes: 1000 } })).map((a) => [a.declaration.name, a]),
+      createStorageCapabilities(
+        cfg({ storage: { root, workspacesRoot: join(tmp, 'workspace-files'), maxFileBytes: 1000 } }),
+      ).map((a) => [a.declaration.name, a]),
     );
   const x = (name: string, input: Record<string, unknown>) => caps()[name]!.execute(makeCtx(), input);
 
@@ -250,6 +263,111 @@ describe('file capabilities (confined to the storage root)', () => {
     expect(w.declaration.dryRun).toBe('simulate');
     await w.simulate!(makeCtx({ dryRun: true }), { path: 'ghost.txt', content: 'x' });
     expect(await err(x('file-read', { path: 'ghost.txt' }))).toMatchObject({ code: 'FILE_NOT_FOUND' });
+  });
+});
+
+describe('file capabilities keep workspaces apart', () => {
+  const storage = { root: join(tmp, 'own'), workspacesRoot: join(tmp, 'customers'), maxFileBytes: 1000 };
+  const caps = Object.fromEntries(createStorageCapabilities(cfg({ storage })).map((a) => [a.declaration.name, a]));
+  const as =
+    (tenant: string) =>
+    (name: string, input: Record<string, unknown>): Promise<any> =>
+      Promise.resolve(caps[name]!.execute(makeCtx({ tenant }), input));
+  const [own, a, b] = [as('default'), as('nx_a'), as('nx_b')];
+  const all = { path: '.', recursive: true };
+  const paths = async (x: typeof own) => (await x('file-list', all)).entries.map((e: any) => e.path);
+  /** The directory on disk of a workspace that has written something. */
+  const dirOf = (tenant: string) =>
+    join(storage.workspacesRoot, readdirSync(storage.workspacesRoot).find((d) => d.startsWith(`${tenant}-`))!);
+
+  it('gives the same path in two workspaces two files', async () => {
+    await own('file-write', { path: 'same.txt', content: 'own' });
+    await a('file-write', { path: 'same.txt', content: 'from a' });
+    await a('file-write', { path: 'only-a/x.txt', content: 'a' });
+    expect(await err(b('file-read', { path: 'same.txt' }))).toMatchObject({ code: 'FILE_NOT_FOUND' });
+    expect(await b('file-write', { path: 'same.txt', content: 'from b', overwrite: false })).toMatchObject({
+      created: true,
+    });
+    expect((await a('file-read', { path: 'same.txt' })).content).toBe('from a');
+    expect(await paths(a)).toEqual(['only-a', 'only-a/x.txt', 'same.txt']);
+    expect(await paths(b)).toEqual(['same.txt']);
+    expect(await paths(own)).toEqual(['same.txt']);
+    expect(await b('file-delete', { path: 'only-a/x.txt' })).toEqual({ deleted: false });
+    expect(await b('file-delete', { path: 'same.txt' })).toEqual({ deleted: true });
+    expect((await a('file-read', { path: 'same.txt' })).content).toBe('from a');
+    // the operator's workspace keeps its files where they always were
+    expect(readFileSync(join(storage.root, 'same.txt'), 'utf8')).toBe('own');
+  });
+
+  it('refuses paths and links into another workspace', async () => {
+    await a('file-write', { path: 'private.txt', content: 'a' });
+    await b('file-write', { path: 'mine.txt', content: 'b' });
+    const [dirA, dirB] = [dirOf('nx_a'), dirOf('nx_b')];
+    const name = dirA.slice(storage.workspacesRoot.length + 1);
+    symlinkSync(dirA, join(dirB, 'link'));
+    symlinkSync(join(dirA, 'private.txt'), join(dirB, 'file-link'));
+    symlinkSync(dirA, join(storage.root, 'link'));
+    const refused = { code: 'PATH_ESCAPES_ROOT', errorClass: 'authorisation' };
+    for (const path of [`../${name}/private.txt`, `x/../../${name}/private.txt`, 'link/private.txt', 'file-link']) {
+      expect(await err(b('file-read', { path })), path).toMatchObject(refused);
+      expect(await err(b('file-write', { path, content: 'x' })), path).toMatchObject(refused);
+      expect(await err(b('file-delete', { path })), path).toMatchObject(refused);
+    }
+    for (const path of ['..', `../${name}`, 'link'])
+      expect(await err(b('file-list', { path })), path).toMatchObject(refused);
+    for (const path of [`../customers/${name}/private.txt`, 'link/private.txt'])
+      expect(await err(own('file-read', { path })), path).toMatchObject(refused);
+    expect(await paths(b)).toEqual(['mine.txt']);
+    expect((await a('file-read', { path: 'private.txt' })).content).toBe('a');
+
+    // a workspace's own directory is never a link either
+    const c = as('nx_c');
+    await c('file-write', { path: 'c.txt', content: 'c' });
+    const dirC = dirOf('nx_c');
+    rmSync(dirC, { recursive: true });
+    symlinkSync(dirA, dirC);
+    expect(await err(c('file-read', { path: 'private.txt' }))).toMatchObject(refused);
+    rmSync(dirC);
+  });
+
+  it('chooses the directory from the workspace of the run alone, one for each id', async () => {
+    // ids that read the same once made safe for a file name, or that look like a path
+    const ids = [
+      'nx_t.1',
+      'nx_t/1',
+      'nx_t_1',
+      'NX_T_1',
+      '..',
+      '../own',
+      `nx_${'l'.repeat(80)}1`,
+      `nx_${'l'.repeat(80)}2`,
+    ];
+    for (const id of ids) await as(id)('file-write', { path: 'id.txt', content: id });
+    for (const id of ids) {
+      expect((await as(id)('file-read', { path: 'id.txt' })).content).toBe(id);
+      expect(await paths(as(id))).toEqual(['id.txt']);
+    }
+    expect(existsSync(join(storage.root, 'id.txt'))).toBe(false);
+    expect(await err(as('')('file-list', all))).toBeInstanceOf(Error);
+  });
+
+  it('names the directory as the operations guide says', async () => {
+    await as('nx_org_123')('file-write', { path: 'x.txt', content: 'x' });
+    const name = 'nx_org_123-ce415c08956312a0';
+    expect(readdirSync(storage.workspacesRoot)).toContain(name);
+    expect(readFileSync('docs/operations.md', 'utf8')).toContain(`For \`nx_org_123\` that is \`${name}\``);
+  });
+
+  it('erases the files of one workspace only, and never those of the operator', async () => {
+    await a('file-write', { path: 'keep.txt', content: 'a' });
+    await b('file-write', { path: 'gone.txt', content: 'b' });
+    symlinkSync(dirOf('nx_a'), join(dirOf('nx_b'), 'link-to-a'));
+    eraseWorkspaceFiles(storage, 'nx_b');
+    expect(hasWorkspaceFiles(storage, 'nx_b')).toBe(false);
+    expect((await a('file-read', { path: 'keep.txt' })).content).toBe('a');
+    expect(() => eraseWorkspaceFiles(storage, 'default')).toThrow(/not erased/);
+    expect((await own('file-read', { path: 'same.txt' })).content).toBe('own');
+    eraseWorkspaceFiles(storage, 'nx_b'); // nothing left: still fine
   });
 });
 
