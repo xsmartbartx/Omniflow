@@ -9,7 +9,7 @@ import type { OmniFlow } from './context.ts';
  */
 
 /** The date on the published Terms of Service. Change it with the pages: everyone is then asked again. */
-export const TERMS_VERSION = '2026-12-24';
+export const TERMS_VERSION = '2026-12-28';
 const TERMS_URL = 'https://www.omniflow.onenexora.com/terms.html';
 const PRIVACY_URL = 'https://www.omniflow.onenexora.com/privacy.html';
 
